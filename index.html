@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="sk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Knižnica</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,500;7..72,700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#16110f);--ink:light-dark(#1b1513,#f2ebe4);--mute:light-dark(#6b605a,#a99d95);--line:light-dark(#e6ddd3,#33291f);--lin:light-dark(#f4eee6,#211a16);--ox:light-dark(#7d1e33,#d9677e);--gold:light-dark(#b7801b,#e3b04c);--card:light-dark(#ffffff,#1d1714)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:Literata,Georgia,serif}
+.top{background:var(--ox);color:#fff;padding:22px max(4vw,16px) 18px;display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:12px 28px}
+.top h1{margin:0;font-size:clamp(32px,5vw,46px);line-height:1.05;letter-spacing:-.02em;font-weight:700}
+.stats{display:flex;flex-wrap:wrap;gap:6px 26px}
+.stats div{display:flex;flex-direction:column}
+.stats b{font:600 24px/1.1 Literata,Georgia,serif;white-space:nowrap}
+.stats span{font-size:13px;opacity:.85}
+.bar{position:sticky;top:0;z-index:5;background:var(--lin);border-bottom:1px solid var(--line);padding:12px max(4vw,16px);display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center}
+.bar input,.bar select{font:16px Inter,system-ui,sans-serif;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;height:44px;padding:0 12px}
+.bar input[type=search]{flex:1 1 240px}
+.bar select{flex:0 1 auto;max-width:200px}
+input:focus-visible,select:focus-visible,button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+.chk{display:flex;align-items:center;gap:6px;font-size:15px;white-space:nowrap;height:44px;padding:0 4px;cursor:pointer}
+.chk input{width:18px;height:18px;accent-color:var(--ox)}
+.btn{font:500 15px Inter,system-ui,sans-serif;height:44px;padding:0 14px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+.btn:hover{border-color:var(--ox);color:var(--ox)}
+.btn:disabled{opacity:.5;cursor:default}
+.info{padding:14px max(4vw,16px) 0;color:var(--mute);font-size:14px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:30px 22px;padding:16px max(4vw,16px) 30px}
+@media(max-width:600px){.grid{grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:22px 14px}.stats b{font-size:20px}}
+.bk{display:flex;flex-direction:column;gap:8px;cursor:pointer;border-radius:4px;background:none;border:0;padding:0;text-align:left;color:inherit;font:inherit}
+.cv{position:relative;aspect-ratio:2/3;width:100%;border-bottom:5px solid var(--line)}
+.cv img,.cv .gen{position:absolute;left:0;right:0;bottom:0;width:100%;height:100%;object-fit:contain;object-position:center bottom;transition:transform .2s}
+.cv img{filter:drop-shadow(0 6px 8px rgb(0 0 0/.22))}
+.bk:hover .cv img,.bk:hover .gen{transform:translateY(-4px)}
+.gen{border-radius:2px 5px 5px 2px;padding:14% 10% 10% 14%;display:flex;flex-direction:column;justify-content:space-between;color:#fff;box-shadow:inset 6px 0 0 rgb(0 0 0/.18),inset 7px 0 0 rgb(255 255 255/.12),0 6px 10px rgb(0 0 0/.22);overflow:hidden}
+.gen .gt{font:600 clamp(13px,1.15vw,16px)/1.2 Literata,Georgia,serif;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:6;-webkit-box-orient:vertical;overflow:hidden}
+.gen .ga{font-size:12px;opacity:.85;border-top:1px solid rgb(255 255 255/.4);padding-top:6px}
+.read{position:absolute;top:6px;right:6px;background:var(--ox);color:#fff;border-radius:999px;width:24px;height:24px;display:grid;place-items:center;font-size:14px;box-shadow:0 1px 3px rgb(0 0 0/.3)}
+.bt{font:600 15px/1.25 Literata,Georgia,serif;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.ba{font-size:13px;color:var(--mute);margin-top:-4px}
+.st{color:var(--gold);font-size:13px;letter-spacing:1px;margin-top:-6px}
+.more{display:flex;justify-content:center;padding:0 16px 48px}
+.empty{padding:60px 16px;text-align:center;color:var(--mute)}
+dialog{border:0;padding:0;border-radius:14px;max-width:min(860px,94vw);width:100%;background:var(--card);color:var(--ink);box-shadow:0 30px 80px rgb(0 0 0/.35)}
+dialog::backdrop{background:rgb(20 10 8/.55)}
+.sheet{display:grid;grid-template-columns:minmax(0,260px) minmax(0,1fr);gap:28px;padding:28px}
+@media(max-width:640px){.sheet{grid-template-columns:minmax(0,1fr);padding:20px}.sheet .cv{max-width:200px}}
+.sheet h2{margin:0 0 4px;font-size:clamp(24px,3.4vw,32px);line-height:1.1;letter-spacing:-.01em}
+.sheet .au{color:var(--mute);margin:0 0 14px}
+.sheet table{border-collapse:collapse;width:100%;font-size:15px}
+.sheet th{text-align:left;font-weight:500;color:var(--mute);padding:6px 14px 6px 0;vertical-align:top;white-space:nowrap;width:1%;border-top:1px solid var(--line)}
+.sheet td{padding:6px 0;border-top:1px solid var(--line)}
+.sheet .note{background:var(--lin);border-radius:8px;padding:10px 12px;margin-top:14px;font-size:15px}
+.x{position:absolute;top:10px;right:10px;width:44px;height:44px;border-radius:50%;border:0;background:var(--lin);color:var(--ink);font-size:22px;cursor:pointer}
+.src{font-size:13px;color:var(--mute);margin-top:12px}
+.src a{color:var(--ox)}
+.nav{display:flex;gap:8px;margin-top:16px}
+.lock{min-height:100vh;display:grid;place-items:center;padding:24px;background:var(--lin)}
+.lock form{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:32px 28px;width:min(400px,100%);display:flex;flex-direction:column;gap:14px;box-shadow:0 20px 50px rgb(0 0 0/.12)}
+.lock h1{margin:0;font-size:32px;line-height:1.1;color:var(--ox)}
+.lock p{margin:0;color:var(--mute)}
+.lock input[type=password]{font:16px Inter,system-ui,sans-serif;height:48px;padding:0 14px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink)}
+.lock .go{background:var(--ox);color:#fff;border-color:var(--ox);height:48px}
+.lock .go:hover{color:#fff;filter:brightness(1.1)}
+.lock .err{color:#c0392b;min-height:1.5em;font-size:15px}
+.top .btn{background:transparent;color:#fff;border-color:rgb(255 255 255/.5);height:36px;font-size:14px}
+.top .btn:hover{color:#fff;border-color:#fff}
+.hl{display:flex;align-items:end;gap:16px;flex-wrap:wrap}
+@media(prefers-reduced-motion:reduce){.cv img,.gen{transition:none}}
+</style>
+</head>
+<body>
+<div class="lock" id="lock">
+  <form id="lf">
+    <h1>Knižnica</h1>
+    <p>Zoznam kníh je chránený heslom. Zadaj heslo, ktoré si dostal/a spolu s odkazom.</p>
+    <input type="password" id="pw" autocomplete="current-password" aria-label="Heslo" placeholder="Heslo" required>
+    <label class="chk"><input type="checkbox" id="rem" checked> Zapamätať na tomto zariadení</label>
+    <button class="btn go" type="submit" id="go">Otvoriť knižnicu</button>
+    <div class="err" id="lerr" role="alert"></div>
+  </form>
+</div>
+<div id="app" hidden>
+<header class="top">
+  <div class="hl"><h1>Knižnica</h1><button class="btn" id="logout" type="button">Zamknúť</button></div>
+  <div class="stats" id="stats"></div>
+</header>
+<div class="bar" role="search">
+  <input type="search" id="q" placeholder="Hľadaj názov, autora, ISBN…" aria-label="Hľadať">
+  <select id="typ" aria-label="Typ"><option value="">Všetky knihy</option><option>Dospelí</option><option>Detské</option></select>
+  <select id="prec" aria-label="Prečítané"><option value="">Prečítané aj nie</option><option value="Áno">Prečítané</option><option value="Nie">Neprečítané</option></select>
+  <select id="zaner" aria-label="Žáner"><option value="">Všetky žánre</option></select>
+  <select id="jaz" aria-label="Jazyk"><option value="">Všetky jazyky</option></select>
+  <select id="sort" aria-label="Zoradiť">
+    <option value="autor">Podľa autora</option><option value="nazov">Podľa názvu</option><option value="kupena">Najnovšie kúpené</option><option value="hodn">Najlepšie hodnotené</option><option value="rokv">Podľa roku vydania</option><option value="cena">Najdrahšie</option>
+  </select>
+  <label class="chk"><input type="checkbox" id="onlyc"> Len s obálkou</label>
+  <button class="btn" id="reset" type="button">Zrušiť filtre</button>
+</div>
+<div class="info"><span id="count"></span><span id="cvinfo"></span></div>
+<main class="grid" id="grid"></main>
+<div class="more"><button class="btn" id="more" type="button" hidden>Zobraziť ďalšie</button></div>
+<dialog id="dlg" aria-label="Detail knihy"><div style="position:relative"><button class="x" id="close" type="button" aria-label="Zavrieť">×</button><div id="sheet"></div></div></dialog>
+</div>
+<script src="data.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const ENC = window.ENC;
+const KEY = 'kniznica-zdielana-kluc';
+const b64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+const tob64 = u => btoa(String.fromCharCode(...u));
+
+const derive = async pw => {
+  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pw), 'PBKDF2', false, ['deriveBits']);
+  return new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', salt: b64(ENC.s), iterations: ENC.n, hash: 'SHA-256' }, base, 512));
+};
+const decrypt = async bits => {
+  const iv = b64(ENC.i), ct = b64(ENC.d), msg = new Uint8Array(iv.length + ct.length);
+  msg.set(iv); msg.set(ct, iv.length);
+  const mk = await crypto.subtle.importKey('raw', bits.slice(32), { name: 'HMAC', hash: 'SHA-256' }, false, ['verify']);
+  if (!await crypto.subtle.verify('HMAC', mk, b64(ENC.m), msg)) return null;
+  const ak = await crypto.subtle.importKey('raw', bits.slice(0, 32), 'AES-CBC', false, ['decrypt']);
+  const gz = await crypto.subtle.decrypt({ name: 'AES-CBC', iv }, ak, ct);
+  return JSON.parse(await new Response(new Blob([gz]).stream().pipeThrough(new DecompressionStream('gzip'))).text());
+};
+
+const tryStored = async () => {
+  try {
+    const s = JSON.parse(localStorage.getItem(KEY) || 'null');
+    if (!s || s.s !== ENC.s) return false;
+    const data = await decrypt(b64(s.k));
+    if (!data) { localStorage.removeItem(KEY); return false; }
+    start(data); return true;
+  } catch (e) { return false; }
+};
+
+$('lf').addEventListener('submit', async e => {
+  e.preventDefault();
+  $('go').disabled = true; $('lerr').textContent = ''; $('go').textContent = 'Otváram…';
+  try {
+    const bits = await derive($('pw').value);
+    const data = await decrypt(bits);
+    if (!data) { $('lerr').textContent = 'Nesprávne heslo. Skús to znova.'; }
+    else {
+      try { if ($('rem').checked) localStorage.setItem(KEY, JSON.stringify({ s: ENC.s, k: tob64(bits) })); } catch (e) {}
+      start(data);
+    }
+  } catch (err) { $('lerr').textContent = 'Knižnicu sa nepodarilo otvoriť. Skús novší prehliadač (Chrome, Edge, Firefox, Safari).'; }
+  $('go').disabled = false; $('go').textContent = 'Otvoriť knižnicu';
+});
+$('logout').addEventListener('click', () => { try { localStorage.removeItem(KEY); } catch (e) {} location.reload(); });
+
+if (!ENC || !window.crypto || !crypto.subtle) $('lerr').textContent = 'Knižnicu sa nepodarilo načítať.';
+else tryStored().then(ok => { if (!ok) $('pw').focus(); });
+
+let started = false;
+function start(data) {
+if (started) return; started = true;
+$('lock').remove(); $('app').hidden = false;
+const B = (data.books || []).map((b, i) => Object.assign({ id: i }, b));
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const fold = s => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+const num = v => { const n = parseFloat(String(v ?? '').replace(',', '.')); return isNaN(n) ? null : n; };
+const PAL = ['#7d1e33', '#1f4e5f', '#3c5a2a', '#8a4b1a', '#2d3561', '#5b2a4f', '#6b6b2a', '#2f5d50', '#9a3b2e', '#40372f', '#255070', '#7a5a14'];
+const hash = s => { let h = 7; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) | 0; return Math.abs(h); };
+const has = k => B.some(b => b[k]);
+const PAGE = 120;
+let shown = PAGE, list = [];
+
+if (!has('precitana')) $('prec').remove();
+['kupena', 'hodn', 'cena'].forEach(k => { if (!has(k)) $('sort').querySelector(`option[value=${k}]`).remove(); });
+
+B.forEach(b => { b._s = fold([b.nazov, b.povodny, b.autor, b.dalsi, b.isbn, b.seria, b.vyd].join(' ')); b._c = b.cv ? { file: b.cv, how: b.ch, page: b.cp } : null; });
+
+const uniq = k => [...new Set(B.map(b => b[k]).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'sk'));
+$('zaner').insertAdjacentHTML('beforeend', uniq('zaner').map(z => `<option>${esc(z)}</option>`).join(''));
+$('jaz').insertAdjacentHTML('beforeend', uniq('jazyk').map(z => `<option>${esc(z)}</option>`).join(''));
+
+const ids = ['q', 'typ', 'prec', 'zaner', 'jaz', 'sort', 'onlyc'].filter(i => $(i));
+const val0 = i => $(i) ? (i === 'onlyc' ? $(i).checked : $(i).value) : '';
+try { const s = JSON.parse(sessionStorage.getItem('kniznica-filtre') || '{}'); ids.forEach(i => { if (s[i] != null) { if (i === 'onlyc') $(i).checked = s[i]; else $(i).value = s[i]; } }); } catch (e) {}
+if (!$('sort').value) $('sort').value = 'autor';
+const save = () => { try { const s = {}; ids.forEach(i => s[i] = val0(i)); sessionStorage.setItem('kniznica-filtre', JSON.stringify(s)); } catch (e) {} };
+
+const st = [[B.length, 'kníh']];
+if (has('precitana')) st.push([B.filter(b => b.precitana === 'Áno').length, 'prečítaných']);
+st.push([B.reduce((a, b) => a + (num(b.strany) || 0), 0).toLocaleString('sk'), 'strán spolu']);
+$('stats').innerHTML = st.map(([v, l]) => `<div><b>${esc(v)}</b><span>${l}</span></div>`).join('');
+
+const coverHTML = (b, big) => {
+  const badge = !big && b.precitana === 'Áno' ? '<span class="read" title="Prečítaná">✓</span>' : '';
+  if (b._c) return `<div class="cv"><img src="covers/${esc(b._c.file)}" alt="Obálka: ${esc(b.nazov)}" loading="lazy" decoding="async" data-gen="${b.id}">${badge}</div>`;
+  return `<div class="cv">${genHTML(b)}${badge}</div>`;
+};
+const genHTML = b => `<div class="gen" style="background:${PAL[hash(b.nazov + b.autor) % PAL.length]}"><div class="gt">${esc(b.nazov)}</div><div class="ga">${esc(b.autor && b.autor !== '(neuvedený)' ? b.autor : '')}</div></div>`;
+const stars = h => { const n = num(h); if (!n) return ''; const r = Math.round(n); return '★'.repeat(r) + '☆'.repeat(Math.max(0, 5 - r)); };
+
+const SORTS = {
+  autor: (a, b) => (a.autor || '').localeCompare(b.autor || '', 'sk') || a.nazov.localeCompare(b.nazov, 'sk'),
+  nazov: (a, b) => a.nazov.localeCompare(b.nazov, 'sk'),
+  kupena: (a, b) => (num(b.kupena) || 0) - (num(a.kupena) || 0),
+  hodn: (a, b) => (num(b.hodn) || 0) - (num(a.hodn) || 0),
+  rokv: (a, b) => (num(b.rokv) || 0) - (num(a.rokv) || 0),
+  cena: (a, b) => (num(b.cena) || 0) - (num(a.cena) || 0)
+};
+
+const apply = () => {
+  const q = fold($('q').value.trim()).split(/\s+/).filter(Boolean);
+  const t = val0('typ'), p = val0('prec'), z = val0('zaner'), j = val0('jaz'), oc = val0('onlyc');
+  list = B.filter(b => (!t || b.typ === t) && (!p || b.precitana === p) && (!z || b.zaner === z) && (!j || b.jazyk === j) && (!oc || b._c) && q.every(w => b._s.includes(w)));
+  list.sort(SORTS[$('sort').value] || SORTS.autor);
+  shown = PAGE; save(); render();
+};
+
+const render = () => {
+  const n = list.length;
+  $('count').textContent = n === B.length ? `Zobrazujem všetkých ${n} kníh` : `Nájdených ${n} z ${B.length} kníh`;
+  $('cvinfo').textContent = n ? `${list.filter(b => b._c).length} z nich má obálku` : '';
+  if (!n) { $('grid').innerHTML = '<p class="empty">Žiadna kniha nezodpovedá hľadaniu. Skús iné slovo alebo zruš filtre.</p>'; $('more').hidden = true; return; }
+  $('grid').innerHTML = list.slice(0, shown).map(b => `<button class="bk" type="button" data-id="${b.id}">${coverHTML(b)}<div class="bt">${esc(b.nazov)}</div><div class="ba">${esc(b.autor === '(neuvedený)' ? '' : b.autor)}</div>${b.hodn ? `<div class="st" aria-label="Hodnotenie ${esc(b.hodn)} z 5">${stars(b.hodn)}</div>` : ''}</button>`).join('');
+  $('more').hidden = shown >= n;
+  $('more').textContent = `Zobraziť ďalšie (${Math.min(PAGE, n - shown)})`;
+};
+
+const ROWS = [['povodny', 'Pôvodný názov'], ['dalsi', 'Ďalší autori'], ['preklad', 'Preklad'], ['vyd', 'Vydavateľstvo'], ['rokv', 'Rok vydania'], ['rok1', 'Rok 1. vydania'], ['vydanie', 'Vydanie'], ['strany', 'Počet strán'], ['seria', 'Séria / edícia'], ['zaner', 'Žáner'], ['jazyk', 'Jazyk'], ['isbn', 'ISBN'], ['typ', 'Typ'], ['vek', 'Vek od'], ['kupena', 'Kúpená v roku'], ['obchod', 'Kúpená v'], ['cena', 'Cena'], ['precitana', 'Prečítaná'], ['rokprec', 'Rok prečítania'], ['hodn', 'Hodnotenie']];
+let cur = -1;
+const open = id => {
+  const b = B[id]; cur = list.indexOf(b);
+  const val = k => {
+    if (k === 'cena') { const c = num(b.cena); return c === null ? '' : c === 0 ? 'zadarmo' : c.toFixed(2).replace('.', ',') + ' €'; }
+    if (k === 'hodn') return `<span style="color:var(--gold)">${stars(b.hodn)}</span> ${esc(b.hodn)}/5`;
+    return esc(b[k]);
+  };
+  const rows = ROWS.filter(([k]) => b[k]).map(([k, l]) => `<tr><th>${l}</th><td>${val(k)}</td></tr>`).join('');
+  const src = b._c && b._c.page ? `<p class="src">Obálka: <a href="${esc(b._c.page)}" target="_blank" rel="noopener">${esc(b._c.page.replace(/^https?:\/\/(www\.)?/, '').split('/')[0])}</a>${b._c.how === 'nazov' ? ' (nájdená podľa názvu, môže ísť o iné vydanie)' : ''}</p>` : '';
+  $('sheet').innerHTML = `<div class="sheet"><div>${coverHTML(b, true)}${src}</div><div><h2>${esc(b.nazov)}</h2><p class="au">${esc(b.autor === '(neuvedený)' ? 'Autor neuvedený' : b.autor)}</p><table>${rows}</table>${b.pozn ? `<div class="note">${esc(b.pozn)}</div>` : ''}<div class="nav"><button class="btn" type="button" id="prev">← Predošlá</button><button class="btn" type="button" id="next">Ďalšia →</button></div></div></div>`;
+  $('prev').disabled = cur <= 0; $('next').disabled = cur < 0 || cur >= list.length - 1;
+  if (!$('dlg').open) $('dlg').showModal();
+};
+const step = d => { const k = cur + d; if (k >= 0 && k < list.length) open(list[k].id); };
+
+$('grid').addEventListener('click', e => { const el = e.target.closest('.bk'); if (el) open(+el.dataset.id); });
+document.addEventListener('error', e => { const im = e.target; if (im.tagName === 'IMG' && im.dataset.gen) im.outerHTML = genHTML(B[+im.dataset.gen]); }, true);
+$('sheet').addEventListener('click', e => { if (e.target.id === 'prev') step(-1); if (e.target.id === 'next') step(1); });
+$('close').addEventListener('click', () => $('dlg').close());
+$('dlg').addEventListener('click', e => { if (e.target === $('dlg')) $('dlg').close(); });
+document.addEventListener('keydown', e => { if (!$('dlg').open) return; if (e.key === 'ArrowLeft') step(-1); if (e.key === 'ArrowRight') step(1); });
+$('more').addEventListener('click', () => { shown += PAGE; render(); });
+let tm; $('q').addEventListener('input', () => { clearTimeout(tm); tm = setTimeout(apply, 150); });
+ids.filter(i => i !== 'q').forEach(i => $(i).addEventListener('change', apply));
+$('reset').addEventListener('click', () => { $('q').value = ''; ['typ', 'prec', 'zaner', 'jaz'].forEach(i => { if ($(i)) $(i).value = ''; }); $('onlyc').checked = false; apply(); });
+
+if (!B.length) $('count').textContent = 'Zoznam kníh je prázdny.';
+apply();
+}
+}
+</script>
+</body>
+</html>
