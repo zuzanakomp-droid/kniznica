@@ -649,15 +649,25 @@ const LIST = 'kniznica-na-pridanie';
 const getList = () => { try { return JSON.parse(localStorage.getItem(LIST) || '[]'); } catch (e) { return []; } };
 const setList = l => { try { localStorage.setItem(LIST, JSON.stringify(l)); } catch (e) {} };
 const commaAuthors = HOME.filter(h => /,/.test(h.autor || '')).length > HOME.length / 2;
-const dalsiSep = HOME.some(h => /;/.test(h.dalsi || '')) ? '; ' : ', ';
+const dalsiSep = commaAuthors || HOME.some(h => /;/.test(h.dalsi || '')) ? '; ' : ', ';
 const fmtAuthor = a => { a = String(a || '').trim(); if (!commaAuthors || !a || a.includes(',')) return a; const p = a.split(/\s+/); return p.length > 1 ? p.pop() + ', ' + p.join(' ') : a; };
 const mostCommon = k => { const c = {}; HOME.forEach(h => { if (h[k]) c[h[k]] = (c[h[k]] || 0) + 1; }); return Object.entries(c).sort((a, b) => b[1] - a[1]).map(x => x[0]); };
 const LANG = { sk: ['slov', 'sk'], cs: ['ces', 'cesk', 'czech', 'cz', 'cs'], en: ['angl', 'engl', 'en'], de: ['nem', 'de'], pl: ['pol', 'pl'], hu: ['mad', 'hu'], fr: ['fran', 'fr'], ru: ['rus', 'ru'], es: ['span', 'es'], it: ['tal', 'it'] };
 const langOf = code => { const c = LANG[String(code || '').slice(0, 2).toLowerCase()]; if (!c) return ''; const L = mostCommon('jazyk'); return L.find(v => c.some(x => fold(v) === x || fold(v).startsWith(x) || fold(v).startsWith('o' + x))) || ''; };
+const genreOf = z => { const g = String(z || '').split(/\s*,\s*/).filter(Boolean); if (!g.length) return ''; const mine = mostCommon('zaner'); for (const x of g.slice().reverse()) { const f = mine.find(v => fold(v) === fold(x)); if (f) return f; } return g[g.length - 1]; };
 const validIsbn = s => { s = String(s || '').replace(/[^0-9Xx]/g, ''); if (s.length === 10) s = isbn13(s); if (!/^97[89]\d{10}$/.test(s)) return ''; let t = 0; for (let i = 0; i < 12; i++) t += +s[i] * (i % 2 ? 3 : 1); return (10 - t % 10) % 10 === +s[12] ? s : ''; };
 const getJSON = async (url, ms = 8000) => { const c = new AbortController(), t = setTimeout(() => c.abort(), ms); try { const r = await fetch(url, { signal: c.signal }); return r.ok ? await r.json() : null; } catch (e) { return null; } finally { clearTimeout(t); } };
+/* sprostredkovateľ na Cloudflare (worker/isbn-worker.js): údaje z Martinus.sk a Databazeknih.cz */
+const ISBN_WORKER = '';
 const lookup = async i => {
   const out = { src: [] };
+  const w = ISBN_WORKER ? await getJSON(`${ISBN_WORKER}/?isbn=${i}`, 15000) : null;
+  if (w && w.nazov) {
+    out.src.push(...(w.zdroje || []).map(z => z.nazov));
+    out.links = w.zdroje || [];
+    Object.assign(out, { nazov: w.nazov, authors: w.autori, vyd: w.vyd, rokv: w.rokv, strany: w.strany, lang: w.lang, jazykRaw: w.jazyk, img: w.img, povodny: w.povodny, rok1: w.rok1, preklad: w.preklad, seria: w.seria, zaner: w.zaner });
+    return out;
+  }
   const [g, o] = await Promise.all([
     getJSON(`https://www.googleapis.com/books/v1/volumes?q=isbn:${i}`),
     getJSON(`https://openlibrary.org/api/books?bibkeys=ISBN:${i}&format=json&jscmd=data`)
@@ -714,15 +724,18 @@ const findIsbn = async i => {
     typ: mostCommon('typ')[0] || '', isbn: i, kupena: String(year), precitana: 'Nie',
     nazov: (gr && gr.nazov) || L.nazov || '', seria: ((gr && gr.seria) || '').replace(/,?\s*#(\d+)$/, ' $1'),
     autor: fmtAuthor((gr && gr.autor) || authors[0] || ''), dalsi: (gr && gr.dalsi ? gr.dalsi.split(/,\s*/) : authors.slice(1)).map(fmtAuthor).join(dalsiSep),
-    vyd: (gr && gr.vyd) || L.vyd || '', rokv: (gr && gr.rokv) || L.rokv || '', rok1: (gr && gr.rok1) || '', strany: String((gr && gr.strany) || L.strany || ''),
-    jazyk: langOf(L.lang)
+    vyd: L.vyd || (gr && gr.vyd) || '', rokv: L.rokv || (gr && gr.rokv) || '', rok1: L.rok1 || (gr && gr.rok1) || '', strany: String(L.strany || (gr && gr.strany) || ''),
+    jazyk: langOf(L.lang) || L.jazykRaw || '', povodny: L.povodny || '', preklad: (L.preklad || '').split(/\s*,\s*/).filter(Boolean).map(fmtAuthor).join(dalsiSep),
+    zaner: genreOf(L.zaner)
   };
+  if (L.nazov && L.links) { d.nazov = L.nazov; d.autor = fmtAuthor(authors[0] || d.autor); d.dalsi = authors.slice(1).map(fmtAuthor).join(dalsiSep) || d.dalsi; }
+  if (L.seria) d.seria = L.seria;
   if (gr && gr.stav === 'Prečítaná') { d.precitana = 'Áno'; d.rokprec = (gr._read || '').slice(0, 4); if (gr.hodn) d.hodn = gr.hodn; }
   addData = d;
   const found = gr || L.src.length;
   $('addmsg').textContent = found ? `Údaje som našla${L.src.length ? ' (' + L.src.join(', ') + (gr ? ', Goodreads' : '') + ')' : ' (Goodreads)'}. Skontroluj ich a doplň, čo chýba.` : 'Knihu som na internete nenašla. Vyplň údaje ručne.';
   const img = L.img || (gr ? 'covers/gr-' + gr.gr + '.jpg' : '');
-  $('addres').innerHTML = notes.join('') + `<div class="hit">${img ? `<img src="${esc(img)}" alt="" onerror="this.remove()">` : ''}<p class="src" style="margin:0"><a href="https://www.goodreads.com/search?q=${i}" target="_blank" rel="noopener">Otvoriť na Goodreads</a> (pridať na poličku)</p></div>` + formHTML(d);
+  $('addres').innerHTML = notes.join('') + `<div class="hit">${img ? `<img src="${esc(img)}" alt="" onerror="this.remove()">` : ''}<p class="src" style="margin:0">${(L.links || []).map(z => `<a href="${esc(z.url)}" target="_blank" rel="noopener">${esc(z.nazov)}</a> · `).join('')}<a href="https://www.martinus.sk/search?q=${i}" target="_blank" rel="noopener">hľadať na Martinuse</a> · <a href="https://www.databazeknih.cz/search?q=${i}" target="_blank" rel="noopener">na Databáze knih</a> · <a href="https://www.goodreads.com/search?q=${i}" target="_blank" rel="noopener">na Goodreads</a> (pridať na poličku)</p></div>` + formHTML(d);
 };
 const formHTML = d => {
   const dl = (id, k) => `<datalist id="${id}">${mostCommon(k).slice(0, 60).map(v => `<option value="${esc(v)}">`).join('')}</datalist>`;
