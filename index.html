@@ -334,6 +334,7 @@ const classify = b => {
   else { b._cat = c; b._why = why; b._hand = false; if (o) delete GR.ovr[b.gr]; }
 };
 const GRB = () => GR ? GR.books : [];
+const HOMEGR = new Map();
 const regroup = () => {
   if (GR) { GR.ovr = GR.ovr || {}; GR.books.forEach(classify); }
   const want = b => b.stav === 'Chcem prečítať';
@@ -342,9 +343,19 @@ const regroup = () => {
   SETS.w.B = prep(GRB().filter(want), 'e');
   SETS.w.B.forEach(b => b._st = WCAT[b._cat]);
   const note = k => (GR && GR.odisla && GR.odisla[k]) || '';
-  SETS.k.B = HOME.filter(h => !goneOf(h._hk)).map((h, i) => Object.assign({}, h, { id: i }));
+  /* prepojenie domácich kníh s knihami z Goodreads (dátumy čítania, hodnotenie) */
+  HOMEGR.clear();
+  const link = (GR && GR.link) || {};
+  const linkOf = b => {
+    const l = link[b.gr]; if (l === '-') return null;
+    if (l) return HOME.find(h => h._hk === l) || null;
+    const m = homeMatch(b); if (m) return m.h;
+    const c = sameAuthor(b); return c.length === 1 ? c[0] : null;
+  };
+  GRB().filter(b => b._cat === 'd' || link[b.gr]).forEach(b => { const h = linkOf(b); if (h && !HOMEGR.has(h._hk)) HOMEGR.set(h._hk, prep([b], 'e')[0]); });
+  SETS.k.B = HOME.filter(h => !goneOf(h._hk)).map((h, i) => Object.assign({}, h, { id: i, _grb: HOMEGR.get(h._hk) }));
   SETS.x.B = [
-    ...HOME.filter(h => goneOf(h._hk)).map(h => Object.assign({}, h, { _gone: goneOf(h._hk), _nk: h._hk })),
+    ...HOME.filter(h => goneOf(h._hk)).map(h => Object.assign({}, h, { _gone: goneOf(h._hk), _nk: h._hk, _grb: HOMEGR.get(h._hk) })),
     ...prep(GRB().filter(b => GONE[b._cat] && !want(b)), 'e').map(b => Object.assign(b, { _gone: b._cat, _nk: 'gr:' + b.gr }))
   ].map((b, i) => Object.assign(b, { id: i, _st: GONE[b._gone], _tags: [b.precitana === 'Áno' ? 'Prečítaná' : 'Neprečítaná'], odisla: GONE[b._gone] + (note(b._nk) ? ' · ' + note(b._nk) : '') }));
   ['k', 'e', 'p', 'w', 'x'].forEach(k => $('n-' + k).textContent = SETS[k].B.length || (k === 'k' ? '0' : ''));
@@ -468,6 +479,10 @@ const render = () => {
 };
 
 let cur = -1, mode = '';
+const startHTML = g => `<details class="src cov"><summary>Upraviť začiatok čítania</summary>
+  <p>Goodreads berie ako začiatok dátum pridania knihy. Ak si ju začala čítať inokedy, zadaj správny dátum:</p>
+  <input type="date" id="dstart" data-g="${esc(g.gr)}" aria-label="Začala som čítať" value="${esc(g._start)}"${g._read ? ` max="${esc(g._read)}"` : ''}>
+  <div class="nav"><button class="btn" type="button" id="dstartok">Použiť</button>${g._ownStart ? '<button class="btn" type="button" id="dstartdel">Vrátiť dátum z Goodreads</button>' : ''}</div></details>`;
 const open = id => {
   mode = 'book';
   const b = B[id]; cur = list.indexOf(b);
@@ -477,17 +492,30 @@ const open = id => {
     return esc(b[k]);
   };
   let rows = S.rows.filter(([k]) => b[k]).map(([k, l]) => `<tr><th>${l}</th><td>${val(k)}</td></tr>`).join('');
+  if (!b.gr && GRB().length) {
+    const g = b._grb;
+    if (g) rows += [['stav', 'Stav'], ['zaciatok', 'Začala som čítať'], ['datprec', 'Dočítaná'], ['trvanie', 'Čítala som'], ['pocet', 'Počet prečítaní'], ['hodn', 'Hodnotenie na Goodreads']]
+      .filter(([k]) => g[k]).map(([k, l]) => `<tr><th>${l}</th><td>${k === 'hodn' ? `<span style="color:var(--gold)">${stars(g.hodn)}</span> ${esc(g.hodn)}/5` : esc(g[k])}</td></tr>`).join('');
+    const ha = atoks([b.autor, b.dalsi].join(' ')), same = x => [...atoks(x.autor)].some(w => ha.has(sn(w)) || ha.has(w));
+    const taken = new Set([...HOMEGR.values()].map(x => x.gr));
+    const cand = GRB().filter(x => x.gr !== (g && g.gr) && !taken.has(x.gr) && !GONE[x._cat])
+      .sort((x, y) => (same(y) - same(x)) || ((y._cat === 'd') - (x._cat === 'd')) || x.nazov.localeCompare(y.nazov, 'sk'));
+    rows += `<tr><th>Na Goodreads</th><td><select id="hlink" data-h="${esc(b._hk)}" data-old="${esc(g ? g.gr : '')}" aria-label="Prepojenie s Goodreads" style="max-width:100%">
+      <option value="">${g ? '— zrušiť prepojenie —' : '— nie je prepojená —'}</option>${g ? `<option value="${esc(g.gr)}" selected>${esc(g.nazov + ' – ' + g.autor)}</option>` : ''}
+      ${cand.map(x => `<option value="${esc(x.gr)}">${same(x) ? '★ ' : ''}${esc(x.nazov + ' – ' + x.autor)}</option>`).join('')}</select>
+      <br><small style="color:var(--mute)">${g ? 'Údaje o čítaní sú z tejto knihy na Goodreads.' : 'Vyber knihu z Goodreads, aby sa tu ukázali dátumy čítania (★ = rovnaký autor).'}</small></td></tr>`;
+  }
   if (!b.gr) rows = `<tr><th>Mám ju ešte?</th><td><select id="hcat" data-h="${esc(b._hk)}" aria-label="Mám ju ešte?">${opts([['', 'Áno, mám ju doma'], ['s', 'Nie, predala som ju'], ['g', 'Nie, darovala som ju']])}</select></td></tr>` + rows;
   if (b.gr) rows = `<tr><th>Zaradenie</th><td><select id="dcat" data-g="${esc(b.gr)}" aria-label="Zaradenie">${opts(Object.entries(CAT))}</select></td></tr>` + rows;
   let src = '';
   if (b._c && b._c.page) src = `<p class="src">Obálka: <a href="${esc(b._c.page)}" target="_blank" rel="noopener">${esc(b._c.page.replace(/^https?:\/\/(www\.)?/, '').split('/')[0])}</a>${b._c.how === 'nazov' ? ' (nájdená podľa názvu, môže ísť o iné vydanie)' : ''}</p>`;
   if (b._gone || (b.gr && GONE[b._cat])) rows += `<tr><th>Komu, kedy</th><td><input id="hnote" data-h="${esc(b._nk || 'gr:' + b.gr)}" value="${esc(((GR && GR.odisla) || {})[b._nk || 'gr:' + b.gr] || '')}" placeholder="napr. Petre, 2024 (nepovinné)" aria-label="Komu a kedy" style="font:15px Inter,system-ui,sans-serif;width:100%;min-height:40px;padding:4px 10px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink)"></td></tr>`;
   if (b.gr && b._maybe && b._maybe.length && b._cat !== 'd') rows += `<tr><th>Doma máš od autora</th><td>${esc(b._maybe.slice(0, 6).join(', '))}${b._maybe.length > 6 ? ' …' : ''}<br><small style="color:var(--mute)">Ak je to tá istá kniha (napr. preklad), zmeň zaradenie na Doma.</small></td></tr>`;
+  const gs = b.gr ? b : b._grb;
+  if (gs && !b.gr) src += `<p class="src"><a href="https://www.goodreads.com/book/show/${encodeURIComponent(gs.gr)}" target="_blank" rel="noopener">Otvoriť na Goodreads</a></p>`;
+  if (gs && !b.gr && gs._start) src += startHTML(gs);
   if (b.gr) src = `<p class="src"><a href="https://www.goodreads.com/book/show/${encodeURIComponent(b.gr)}" target="_blank" rel="noopener">Otvoriť na Goodreads</a>${b._c && b._c.own ? ' · vlastná obálka' : ''}</p>
-  ${b._start ? `<details class="src cov"><summary>Upraviť začiatok čítania</summary>
-  <p>Goodreads berie ako začiatok dátum pridania knihy. Ak si ju začala čítať inokedy, zadaj správny dátum:</p>
-  <input type="date" id="dstart" data-g="${esc(b.gr)}" aria-label="Začala som čítať" value="${esc(b._start)}"${b._read ? ` max="${esc(b._read)}"` : ''}>
-  <div class="nav"><button class="btn" type="button" id="dstartok">Použiť</button>${b._ownStart ? '<button class="btn" type="button" id="dstartdel">Vrátiť dátum z Goodreads</button>' : ''}</div></details>` : ''}
+  ${b._start ? startHTML(b) : ''}
   <details class="src cov"><summary>${b._c && b._c.own ? 'Zmeniť' : 'Vložiť'} vlastnú obálku</summary>
   <p>Na Goodreads (alebo inej stránke) klikni pravým tlačidlom na obálku → <i>Kopírovať adresu obrázka</i> a vlož ju sem:</p>
   <input type="url" id="dcov" data-g="${esc(b.gr)}" placeholder="https://…" aria-label="Odkaz na obrázok obálky" value="${esc((GR.cov || {})[b.gr] || '')}">
@@ -624,7 +652,7 @@ $('sheet').addEventListener('click', e => {
     GR.start = GR.start || {};
     if (v) GR.start[gid] = v; else delete GR.start[gid];
     saveDraft(); refresh();
-    const nb = B.find(x => x.gr === gid); if (nb) open(nb.id);
+    const nb = B.find(x => x.gr === gid || (x._grb && x._grb.gr === gid)); if (nb) open(nb.id);
   }
   if (e.target.id === 'dcovok' || e.target.id === 'dcovdel') {
     const inp = $('dcov'), gid = inp.dataset.g, v = e.target.id === 'dcovdel' ? '' : inp.value.trim();
@@ -640,6 +668,15 @@ $('sheet').addEventListener('input', e => { if (e.target.id === 'mq') mlist(); }
 $('sheet').addEventListener('change', async e => {
   const t = e.target;
   if (t.id === 'mcat') return mlist();
+  if (t.id === 'hlink') {
+    ensureGR(); GR.link = GR.link || {};
+    const hk = t.dataset.h, old = t.dataset.old, v = t.value;
+    if (old && old !== v) GR.link[old] = '-';
+    if (v) { GR.link[v] = hk; const x = GRB().find(y => y.gr === v); if (x && x._cat !== 'd') setCat(v, 'd'); }
+    saveDraft(); refresh();
+    const nb = B.find(x => x._hk === hk); if (nb) open(nb.id);
+    return;
+  }
   if (t.id === 'hcat') {
     ensureGR(); if (t.value) GR.home[t.dataset.h] = t.value; else delete GR.home[t.dataset.h];
     saveDraft();
@@ -661,7 +698,7 @@ $('sheet').addEventListener('change', async e => {
       const rows = parseCSV(await t.files[0].text());
       if (!rows.length || !('Title' in rows[0]) || !('Exclusive Shelf' in rows[0])) throw 0;
       const d = new Date();
-      GR = { books: rows.map(mapGR), ovr: (GR && GR.ovr) || {}, cov: (GR && GR.cov) || {}, start: (GR && GR.start) || {}, home: (GR && GR.home) || {}, odisla: (GR && GR.odisla) || {}, updated: `${d.getDate()}. ${d.getMonth() + 1}. ${d.getFullYear()}` };
+      GR = { books: rows.map(mapGR), ovr: (GR && GR.ovr) || {}, cov: (GR && GR.cov) || {}, start: (GR && GR.start) || {}, home: (GR && GR.home) || {}, link: (GR && GR.link) || {}, odisla: (GR && GR.odisla) || {}, updated: `${d.getDate()}. ${d.getMonth() + 1}. ${d.getFullYear()}` };
       regroup(); await saveDraft();
       const n = k => GRB().filter(b => b._cat === k).length;
       mgrOpen(`Načítaných ${GR.books.length} kníh: <b>${n('d')} doma</b>, ${n('e')} e-kníh, ${n('p')} požičaných. Najprv skontroluj knihy, ktoré som našla v domácej knižnici:`, 'd');
