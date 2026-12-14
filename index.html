@@ -257,12 +257,13 @@ const readTime = o => {
   if (d > 90 && !own) o.trvanie += ' – možno bola najprv v Chcem čítať, začiatok môžeš upraviť pod obálkou';
 };
 
-/* obálky kníh z Goodreads: vlastná (vložená ručne) → obalkyknih.cz → Open Library → vygenerovaná */
+/* obálky kníh z Goodreads: vlastná (vložená ručne) → stiahnutá z Goodreads (covers/gr-ID.jpg) → Open Library → vygenerovaná */
 const BAD = new Set();
 const coverOf = o => {
   const L = [], own = GR && GR.cov && GR.cov[o.gr], i = isbn13(o.isbn) || isbn13(o.isbn10);
   if (own) L.push(own);
-  if (i) L.push(`https://cache.obalkyknih.cz/api/cover?isbn=${i}`, `https://covers.openlibrary.org/b/isbn/${i}-M.jpg?default=false`);
+  if (o.gr && /^\d+$/.test(o.gr)) L.push(`covers/gr-${o.gr}.jpg`);
+  if (i) L.push(`https://covers.openlibrary.org/b/isbn/${i}-M.jpg?default=false`);
   const ok = L.filter(u => !BAD.has(u));
   return ok.length ? { src: ok[0], alts: ok.slice(1), own: !!own } : null;
 };
