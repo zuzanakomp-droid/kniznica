@@ -72,22 +72,34 @@ dialog::backdrop{background:rgb(20 10 8/.55)}
 .top .btn:hover{color:#fff;border-color:#fff}
 .hl{display:flex;align-items:end;gap:16px;flex-wrap:wrap}
 @media(prefers-reduced-motion:reduce){.cv img,.gen{transition:none}}
-.tabs{display:flex;gap:4px;padding:0 max(4vw,16px);background:var(--ox)}
+.tabs{display:flex;flex-wrap:wrap;gap:4px;padding:0 max(4vw,16px);background:var(--ox)}
 .tab{font:600 15px Inter,system-ui,sans-serif;color:#fff;background:transparent;border:0;border-radius:10px 10px 0 0;padding:10px 18px;min-height:44px;cursor:pointer;opacity:.8}
 .tab:hover{opacity:1}
 .tab[aria-selected=true]{background:var(--lin);color:var(--ox);opacity:1}
-.tab small{font-weight:500;opacity:.75;margin-left:4px}
+.tab small{font-weight:500;opacity:.75;margin-left:5px}
 .lnk{background:none;border:0;padding:0;font:inherit;color:var(--ox);text-decoration:underline;cursor:pointer}
+.warn{color:var(--ox);font-weight:600}
 .imp{padding:28px;display:flex;flex-direction:column;gap:14px}
-.imp h2{margin:0;font-size:26px}
+.imp h2{margin:0;font-size:26px;padding-right:44px}
 .imp p,.imp ol{margin:0}
 .imp ol{padding-left:22px;display:flex;flex-direction:column;gap:6px}
-.imp select,.imp input[type=file]{font:16px Inter,system-ui,sans-serif;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;min-height:44px;padding:8px 12px;max-width:100%}
+.imp select,.imp input{font:16px Inter,system-ui,sans-serif;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;min-height:44px;padding:8px 12px;max-width:100%}
 .imp .go{background:var(--ox);color:#fff;border-color:var(--ox);align-self:flex-start}
 .imp .go:hover{color:#fff;filter:brightness(1.1)}
 .imp .ok{background:var(--lin);border-radius:8px;padding:12px 14px}
 .imp .err{color:#c0392b}
 .imp a{color:var(--ox)}
+.mf{display:flex;flex-wrap:wrap;gap:8px}
+.mf input{flex:1 1 200px}
+.ml{border:1px solid var(--line);border-radius:8px;max-height:min(52vh,520px);overflow:auto}
+.mr{display:flex;align-items:center;justify-content:space-between;gap:8px 14px;padding:10px 12px;border-top:1px solid var(--line);flex-wrap:wrap}
+.mr:first-child{border-top:0}
+.mr div{flex:1 1 260px;display:flex;flex-direction:column}
+.mr b{font:600 15px/1.25 Literata,Georgia,serif}
+.mr span{font-size:13px;color:var(--mute)}
+.mr .hand{color:var(--ox)}
+.mr select{flex:0 0 auto;min-height:40px;padding:6px 10px}
+.sheet select{font:15px Inter,system-ui,sans-serif;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;min-height:40px;padding:4px 8px}
 </style>
 </head>
 <body>
@@ -107,8 +119,9 @@ dialog::backdrop{background:rgb(20 10 8/.55)}
   <div class="stats" id="stats"></div>
 </header>
 <nav class="tabs" role="tablist" aria-label="Zbierka">
-  <button class="tab" role="tab" type="button" id="tab-k" data-tab="k" aria-selected="true">Knihy<small id="n-k"></small></button>
-  <button class="tab" role="tab" type="button" id="tab-e" data-tab="e" aria-selected="false">E-knihy<small id="n-e"></small></button>
+  <button class="tab" role="tab" type="button" data-tab="k" aria-selected="true">Knihy<small id="n-k"></small></button>
+  <button class="tab" role="tab" type="button" data-tab="e" aria-selected="false">E-knihy<small id="n-e"></small></button>
+  <button class="tab" role="tab" type="button" data-tab="p" aria-selected="false">Požičané<small id="n-p"></small></button>
 </nav>
 <div class="bar" role="search">
   <input type="search" id="q" placeholder="Hľadaj názov, autora, ISBN…" aria-label="Hľadať">
@@ -126,12 +139,12 @@ dialog::backdrop{background:rgb(20 10 8/.55)}
 <dialog id="dlg" aria-label="Detail knihy"><div style="position:relative"><button class="x" id="close" type="button" aria-label="Zavrieť">×</button><div id="sheet"></div></div></dialog>
 </div>
 <script src="data.js"></script>
-<script src="eknihy.js" onerror="void 0"></script>
+<script src="goodreads.js" onerror="void 0"></script>
 <script>
 {
 const $ = id => document.getElementById(id);
 const ENC = window.ENC;
-const KEY = 'kniznica-zdielana-kluc';
+const KEY = 'kniznica-zdielana-kluc', DRAFT = 'kniznica-goodreads-koncept';
 const b64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 const tob64 = u => { let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000)); return btoa(s); };
 
@@ -158,12 +171,15 @@ const encrypt = async (bits, obj) => {
   const m = new Uint8Array(await crypto.subtle.sign('HMAC', mk, msg));
   return { d: tob64(ct), s: ENC.s, m: tob64(m), i: tob64(iv), n: ENC.n };
 };
+const tryDec = async (bits, enc) => { try { return enc && enc.s === ENC.s ? await decrypt(bits, enc) : null; } catch (e) { return null; } };
 
-const loadEbooks = async bits => {
-  const E = window.ENC_EKNIHY;
-  if (!E) return { books: [] };
-  if (E.s !== ENC.s) return { books: [], stale: true };
-  try { return (await decrypt(bits, E)) || { books: [], stale: true }; } catch (e) { return { books: [], stale: true }; }
+/* Goodreads: zo súboru goodreads.js, alebo novší koncept z tohto zariadenia (ešte nenahratý na GitHub) */
+const loadGR = async bits => {
+  const file = await tryDec(bits, window.ENC_GR);
+  let draft = null; try { draft = await tryDec(bits, JSON.parse(localStorage.getItem(DRAFT) || 'null')); } catch (e) {}
+  if (draft && (!file || (draft.rev || 0) > (file.rev || 0))) return { gr: draft, pending: true };
+  if (draft) try { localStorage.removeItem(DRAFT); } catch (e) {}
+  return { gr: file, pending: false, stale: !!window.ENC_GR && !file };
 };
 
 const tryStored = async () => {
@@ -173,7 +189,7 @@ const tryStored = async () => {
     const bits = b64(s.k);
     const data = await decrypt(bits);
     if (!data) { localStorage.removeItem(KEY); return false; }
-    start(data, await loadEbooks(bits), bits); return true;
+    start(data, await loadGR(bits), bits); return true;
   } catch (e) { return false; }
 };
 
@@ -186,7 +202,7 @@ $('lf').addEventListener('submit', async e => {
     if (!data) { $('lerr').textContent = 'Nesprávne heslo. Skús to znova.'; }
     else {
       try { if ($('rem').checked) localStorage.setItem(KEY, JSON.stringify({ s: ENC.s, k: tob64(bits) })); } catch (e) {}
-      start(data, await loadEbooks(bits), bits);
+      start(data, await loadGR(bits), bits);
     }
   } catch (err) { $('lerr').textContent = 'Knižnicu sa nepodarilo otvoriť. Skús novší prehliadač (Chrome, Edge, Firefox, Safari).'; }
   if ($('go')) { $('go').disabled = false; $('go').textContent = 'Otvoriť knižnicu'; }
@@ -197,7 +213,7 @@ if (!ENC || !window.crypto || !crypto.subtle) $('lerr').textContent = 'Knižnicu
 else tryStored().then(ok => { if (!ok) $('pw').focus(); });
 
 let started = false;
-function start(data, edata, bits) {
+function start(data, grLoad, bits) {
 if (started) return; started = true;
 $('lock').remove(); $('app').hidden = false;
 
@@ -207,29 +223,94 @@ const num = v => { const n = parseFloat(String(v ?? '').replace(',', '.')); retu
 const PAL = ['#7d1e33', '#1f4e5f', '#3c5a2a', '#8a4b1a', '#2d3561', '#5b2a4f', '#6b6b2a', '#2f5d50', '#9a3b2e', '#40372f', '#255070', '#7a5a14'];
 const hash = s => { let h = 7; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) | 0; return Math.abs(h); };
 const PAGE = 120;
+const opts = arr => arr.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('');
+const uniq = arr => [...new Set(arr.filter(Boolean))].sort((a, b) => a.localeCompare(b, 'sk'));
 
-/* ---------- dve zbierky: tlačené knihy a e-knihy ---------- */
+/* ---------- domáca knižnica ---------- */
 const prep = (books, kind) => books.map((b, i) => {
-  const o = Object.assign({ id: i }, b);
+  const o = Object.assign({}, b, { id: i });
   o._s = fold([o.nazov, o.povodny, o.autor, o.dalsi, o.isbn, o.seria, o.vyd, o.police].join(' '));
   if (kind === 'k') { o._c = o.cv ? { src: 'covers/' + o.cv, how: o.ch, page: o.cp } : null; o._tags = o.zaner ? [o.zaner] : []; o._st = o.precitana || ''; }
   else { o._c = o.isbn ? { src: `https://covers.openlibrary.org/b/isbn/${encodeURIComponent(o.isbn)}-M.jpg?default=false` } : null; o._tags = o.police ? o.police.split(', ') : []; o._st = o.stav || ''; }
   return o;
 });
+const HOME = prep(data.books || [], 'k');
+
+/* porovnanie s domácou knižnicou: ISBN (10 aj 13) alebo názov + autor */
+const isbn13 = s => {
+  s = String(s || '').toUpperCase().replace(/[^0-9X]/g, '');
+  if (s.length === 13) return s;
+  if (s.length !== 10) return '';
+  const b = '978' + s.slice(0, 9); let t = 0;
+  for (let i = 0; i < 12; i++) t += +b[i] * (i % 2 ? 3 : 1);
+  return b + ((10 - t % 10) % 10);
+};
+const tkey = s => fold(s).replace(/\([^)]*\)/g, ' ').split(/[:–—]| - /)[0].replace(/[^a-z0-9]+/g, ' ').trim();
+const atoks = s => new Set(fold(s).split(/[^a-z]+/).filter(w => w.length > 2));
+const byIsbn = new Map(), byTitle = new Map();
+HOME.forEach(h => {
+  String(h.isbn || '').split(/[,;/]|\s{2,}/).map(isbn13).filter(Boolean).forEach(i => byIsbn.set(i, h));
+  [h.nazov, h.povodny].map(tkey).filter(k => k.length > 1).forEach(k => { if (!byTitle.has(k)) byTitle.set(k, []); byTitle.get(k).push(h); });
+});
+const homeMatch = b => {
+  for (const i of [b.isbn, b.isbn10].map(isbn13)) if (i && byIsbn.has(i)) return { h: byIsbn.get(i), how: 'isbn' };
+  const a = atoks(b.autor);
+  for (const h of byTitle.get(tkey(b.nazov)) || []) {
+    const ha = atoks([h.autor, h.dalsi].join(' '));
+    if (!ha.size || !a.size || [...a].some(w => ha.has(w))) return { h, how: 'nazov' };
+  }
+  return null;
+};
+
+/* ---------- Goodreads: zaradenie Doma / E-kniha / Požičaná ---------- */
+let GR = grLoad.gr || null, pending = grLoad.pending;
+const EBIND = /kindle|e-?book|nook|kobo|digital|elektron|epub/i;
+const SHELF = { d: /^(doma|domaca|vlastnim|owned)/i, e: /^(e-?kniha|e-?knihy|e-?book|ebooks?|kindle)$/i, p: /(kniznica|petrzalka|library|pozicane|pozicana)/i };
+const CAT = { d: 'Doma (nezobrazovať)', e: 'E-kniha', p: 'Požičaná z Knižnice Petržalka' };
+const auto = b => {
+  for (const c of ['e', 'p', 'd']) { const s = (b._shelves || []).find(x => SHELF[c].test(fold(x))); if (s) return [c, `polička „${s}“ na Goodreads`]; }
+  if (EBIND.test(b.vazba || '')) return ['e', `formát ${b.vazba}`];
+  if (num(b.vlastni) > 0) return ['d', 'na Goodreads máš vyplnené Owned Copies'];
+  const m = homeMatch(b);
+  if (m) return ['d', (m.how === 'isbn' ? 'rovnaké ISBN ako doma' : 'rovnaký názov a autor ako doma') + `: ${m.h.nazov}${m.h.autor && m.h.autor !== '(neuvedený)' ? ' (' + m.h.autor + ')' : ''}`];
+  return ['p', 'nie je e-kniha ani doma'];
+};
+const classify = b => {
+  const [c, why] = auto(b), o = GR.ovr[b.gr];
+  b._auto = c;
+  if (o && o !== c) { b._cat = o; b._why = `zmenené ručne (automaticky by bola: ${CAT[c].replace(/ \(.*/, '')})`; b._hand = true; }
+  else { b._cat = c; b._why = why; b._hand = false; if (o) delete GR.ovr[b.gr]; }
+};
+const GRB = () => GR ? GR.books : [];
+const regroup = () => {
+  if (GR) { GR.ovr = GR.ovr || {}; GR.books.forEach(classify); }
+  SETS.e.B = prep(GRB().filter(b => b._cat === 'e'), 'e');
+  SETS.p.B = prep(GRB().filter(b => b._cat === 'p'), 'e');
+  $('n-k').textContent = SETS.k.B.length; $('n-e').textContent = SETS.e.B.length || ''; $('n-p').textContent = SETS.p.B.length || '';
+};
+const saveDraft = async () => {
+  pending = true; GR.rev = Date.now();
+  try { localStorage.setItem(DRAFT, JSON.stringify(await encrypt(bits, GR))); } catch (e) {}
+};
+const setCat = (gid, c) => {
+  const b = GRB().find(x => x.gr === gid); if (!b) return;
+  if (c === b._auto) delete GR.ovr[gid]; else GR.ovr[gid] = c;
+  classify(b); saveDraft();
+  return b;
+};
+
+/* ---------- zbierky ---------- */
+const GSORTS = [['autor', 'Podľa autora'], ['nazov', 'Podľa názvu'], ['pridana', 'Naposledy pridané'], ['precdat', 'Naposledy prečítané'], ['hodn', 'Najlepšie hodnotené'], ['rokv', 'Podľa roku vydania']];
+const GROWS = [['seria', 'Séria'], ['dalsi', 'Ďalší autori'], ['stav', 'Stav'], ['datprec', 'Prečítaná'], ['hodn', 'Moje hodnotenie'], ['vazba', 'Formát'], ['vyd', 'Vydavateľstvo'], ['rokv', 'Rok vydania'], ['rok1', 'Rok 1. vydania'], ['strany', 'Počet strán'], ['isbn', 'ISBN'], ['police', 'Poličky'], ['pridana', 'Pridaná na Goodreads']];
 const SETS = {
   k: {
-    B: prep(data.books || [], 'k'), word: 'kníh', tagAll: 'Všetky žánre', tagLabel: 'Žáner',
+    B: HOME, word: 'kníh', tagAll: 'Všetky žánre', tagLabel: 'Žáner',
     stAll: 'Prečítané aj nie', stOpts: [['Áno', 'Prečítané'], ['Nie', 'Neprečítané']],
     sorts: [['autor', 'Podľa autora'], ['nazov', 'Podľa názvu'], ['kupena', 'Najnovšie kúpené'], ['hodn', 'Najlepšie hodnotené'], ['rokv', 'Podľa roku vydania'], ['cena', 'Najdrahšie']],
     rows: [['povodny', 'Pôvodný názov'], ['dalsi', 'Ďalší autori'], ['preklad', 'Preklad'], ['vyd', 'Vydavateľstvo'], ['rokv', 'Rok vydania'], ['rok1', 'Rok 1. vydania'], ['vydanie', 'Vydanie'], ['strany', 'Počet strán'], ['seria', 'Séria / edícia'], ['zaner', 'Žáner'], ['jazyk', 'Jazyk'], ['isbn', 'ISBN'], ['typ', 'Typ'], ['vek', 'Vek od'], ['kupena', 'Kúpená v roku'], ['obchod', 'Kúpená v'], ['cena', 'Cena'], ['precitana', 'Prečítaná'], ['rokprec', 'Rok prečítania'], ['hodn', 'Hodnotenie']]
   },
-  e: {
-    B: prep(edata.books || [], 'e'), word: 'e-kníh', tagAll: 'Všetky poličky', tagLabel: 'Polička',
-    stAll: 'Všetky stavy', stOpts: null,
-    sorts: [['autor', 'Podľa autora'], ['nazov', 'Podľa názvu'], ['pridana', 'Naposledy pridané'], ['precdat', 'Naposledy prečítané'], ['hodn', 'Najlepšie hodnotené'], ['rokv', 'Podľa roku vydania']],
-    rows: [['seria', 'Séria'], ['dalsi', 'Ďalší autori'], ['stav', 'Stav'], ['datprec', 'Prečítaná'], ['hodn', 'Moje hodnotenie'], ['priemer', 'Priemer na Goodreads'], ['vazba', 'Formát'], ['vyd', 'Vydavateľstvo'], ['rokv', 'Rok vydania'], ['rok1', 'Rok 1. vydania'], ['strany', 'Počet strán'], ['isbn', 'ISBN'], ['police', 'Poličky'], ['pridana', 'Pridaná na Goodreads']],
-    stale: edata.stale, when: edata.updated
-  }
+  e: { B: [], word: 'e-kníh', tagAll: 'Všetky poličky', tagLabel: 'Polička', stAll: 'Všetky stavy', sorts: GSORTS, rows: GROWS },
+  p: { B: [], word: 'požičaných kníh', tagAll: 'Všetky poličky', tagLabel: 'Polička', stAll: 'Všetky stavy', sorts: GSORTS, rows: GROWS }
 };
 const SORTS = {
   autor: (a, b) => (a.autor || '').localeCompare(b.autor || '', 'sk') || a.nazov.localeCompare(b.nazov, 'sk'),
@@ -245,12 +326,10 @@ const SORTS = {
 let tab = 'k', S, B, shown = PAGE, list = [];
 const has = k => B.some(b => b[k]);
 const ids = ['q', 'typ', 'prec', 'zaner', 'jaz', 'sort', 'onlyc'];
-const show = (id, on) => { const el = id === 'onlyc' ? $('onlyc-l') : $(id); el.hidden = !on; el.style.display = on ? '' : 'none'; };
-const val0 = i => $(i).style.display === 'none' && i !== 'q' ? (i === 'onlyc' ? false : '') : (i === 'onlyc' ? $(i).checked : $(i).value);
+const show = (id, on) => { const el = id === 'onlyc' ? $('onlyc-l') : $(id); el.style.display = on ? '' : 'none'; };
+const val0 = i => i !== 'q' && (i === 'onlyc' ? $('onlyc-l') : $(i)).style.display === 'none' ? (i === 'onlyc' ? false : '') : (i === 'onlyc' ? $(i).checked : $(i).value);
 const fkey = () => 'kniznica-filtre' + (tab === 'k' ? '' : '-' + tab);
 const save = () => { try { const s = {}; ids.forEach(i => s[i] = val0(i)); sessionStorage.setItem(fkey(), JSON.stringify(s)); sessionStorage.setItem('kniznica-tab', tab); } catch (e) {} };
-const uniq = arr => [...new Set(arr.filter(Boolean))].sort((a, b) => a.localeCompare(b, 'sk'));
-const opts = (arr) => arr.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('');
 
 const setTab = t => {
   tab = t; S = SETS[t]; B = S.B;
@@ -264,17 +343,16 @@ const setTab = t => {
   show('typ', has('typ'));
   $('sort').innerHTML = opts(S.sorts.filter(([k]) => ['autor', 'nazov'].includes(k) || has({ pridana: '_add', precdat: '_read' }[k] || k)));
   show('onlyc', t === 'k');
-  ['q', 'typ', 'onlyc'].forEach(i => { if (i === 'onlyc') $(i).checked = false; else $(i).value = ''; });
+  $('q').value = ''; $('typ').value = ''; $('onlyc').checked = false;
   try { const s = JSON.parse(sessionStorage.getItem(fkey()) || '{}'); ids.forEach(i => { if (s[i] != null) { if (i === 'onlyc') $(i).checked = s[i]; else $(i).value = s[i]; } }); } catch (e) {}
   if (!$('sort').value) $('sort').value = 'autor';
   const st = [[B.length, S.word]];
-  if (t === 'k' && has('precitana')) st.push([B.filter(b => b.precitana === 'Áno').length, 'prečítaných']);
-  if (t === 'e' && B.length) st.push([B.filter(b => b.precitana === 'Áno').length, 'prečítaných']);
+  if (t === 'k' ? has('precitana') : B.length) st.push([B.filter(b => b.precitana === 'Áno').length, 'prečítaných']);
   st.push([B.reduce((a, b) => a + (num(b.strany) || 0), 0).toLocaleString('sk'), 'strán spolu']);
   $('stats').innerHTML = st.map(([v, l]) => `<div><b>${esc(v)}</b><span>${l}</span></div>`).join('');
   apply();
 };
-const counts = () => { $('n-k').textContent = SETS.k.B.length; $('n-e').textContent = SETS.e.B.length || ''; };
+const refresh = () => { regroup(); setTab(tab); };
 
 const genHTML = b => `<div class="gen" style="background:${PAL[hash(b.nazov + b.autor) % PAL.length]}"><div class="gt">${esc(b.nazov)}</div><div class="ga">${esc(b.autor && b.autor !== '(neuvedený)' ? b.autor : '')}</div></div>`;
 const coverHTML = (b, big) => {
@@ -292,34 +370,45 @@ const apply = () => {
   shown = PAGE; save(); render();
 };
 
+const grInfo = () => {
+  if (!GR) return '';
+  const nd = GRB().filter(b => b._cat === 'd').length;
+  return [GR.updated ? `Z Goodreads ${esc(GR.updated)}` : '',
+    `<button class="lnk" type="button" data-mgr>Zaradenie kníh${nd ? ` (${nd} doma)` : ''}</button>`,
+    `<button class="lnk" type="button" data-imp>Aktualizovať z Goodreads</button>`,
+    pending ? `<span class="warn">Zmeny nie sú na GitHube</span> <button class="lnk" type="button" data-save>Uložiť</button>` : ''].filter(Boolean).join(' · ');
+};
 const render = () => {
   const n = list.length, w = S.word;
-  if (tab === 'e' && !B.length) {
+  if (tab !== 'k' && !GR) {
     $('count').textContent = ''; $('cvinfo').textContent = ''; $('more').hidden = true;
-    $('grid').innerHTML = `<div class="empty" style="grid-column:1/-1">${S.stale ? '<p>E-knihy boli uložené so starým heslom, treba ich nahrať znova.</p>' : '<p>Zatiaľ tu nie sú žiadne e-knihy.</p>'}<p><button class="btn" type="button" data-imp>Nahrať export z Goodreads</button></p></div>`;
+    $('grid').innerHTML = `<div class="empty" style="grid-column:1/-1">${grLoad.stale ? '<p>Knihy z Goodreads boli uložené so starým heslom, treba ich nahrať znova.</p>' : '<p>E-knihy a požičané knihy sa načítajú z tvojho exportu z Goodreads.</p>'}<p><button class="btn" type="button" data-imp>Nahrať export z Goodreads</button></p></div>`;
     return;
   }
   $('count').textContent = n === B.length ? `Zobrazujem všetkých ${n} ${w}` : `Nájdených ${n} z ${B.length} ${w}`;
-  $('cvinfo').innerHTML = tab === 'k' ? (n ? `${list.filter(b => b._c).length} z nich má obálku` : '') : `${S.when ? 'Z Goodreads ' + esc(S.when) + ' · ' : ''}<button class="lnk" type="button" data-imp>Aktualizovať z Goodreads</button>`;
-  if (!n) { $('grid').innerHTML = `<p class="empty">Žiadna kniha nezodpovedá hľadaniu. Skús iné slovo alebo zruš filtre.</p>`; $('more').hidden = true; return; }
+  $('cvinfo').innerHTML = tab === 'k' ? (n ? `${list.filter(b => b._c).length} z nich má obálku` : '') : grInfo();
+  if (!n) { $('grid').innerHTML = `<p class="empty">${B.length ? 'Žiadna kniha nezodpovedá hľadaniu. Skús iné slovo alebo zruš filtre.' : 'Zatiaľ tu nie je žiadna kniha.'}</p>`; $('more').hidden = true; return; }
   $('grid').innerHTML = list.slice(0, shown).map(b => `<button class="bk" type="button" data-id="${b.id}">${coverHTML(b)}<div class="bt">${esc(b.nazov)}</div><div class="ba">${esc(b.autor === '(neuvedený)' ? '' : b.autor)}</div>${b.hodn ? `<div class="st" aria-label="Hodnotenie ${esc(b.hodn)} z 5">${stars(b.hodn)}</div>` : ''}</button>`).join('');
   $('more').hidden = shown >= n;
   $('more').textContent = `Zobraziť ďalšie (${Math.min(PAGE, n - shown)})`;
 };
 
-let cur = -1;
+let cur = -1, mode = '';
 const open = id => {
+  mode = 'book';
   const b = B[id]; cur = list.indexOf(b);
   const val = k => {
     if (k === 'cena') { const c = num(b.cena); return c === null ? '' : c === 0 ? 'zadarmo' : c.toFixed(2).replace('.', ',') + ' €'; }
     if (k === 'hodn') return `<span style="color:var(--gold)">${stars(b.hodn)}</span> ${esc(b.hodn)}/5`;
     return esc(b[k]);
   };
-  const rows = S.rows.filter(([k]) => b[k]).map(([k, l]) => `<tr><th>${l}</th><td>${val(k)}</td></tr>`).join('');
+  let rows = S.rows.filter(([k]) => b[k]).map(([k, l]) => `<tr><th>${l}</th><td>${val(k)}</td></tr>`).join('');
+  if (tab !== 'k') rows = `<tr><th>Zaradenie</th><td><select id="dcat" data-g="${esc(b.gr)}" aria-label="Zaradenie">${opts(Object.entries(CAT))}</select></td></tr>` + rows;
   let src = '';
   if (b._c && b._c.page) src = `<p class="src">Obálka: <a href="${esc(b._c.page)}" target="_blank" rel="noopener">${esc(b._c.page.replace(/^https?:\/\/(www\.)?/, '').split('/')[0])}</a>${b._c.how === 'nazov' ? ' (nájdená podľa názvu, môže ísť o iné vydanie)' : ''}</p>`;
-  if (tab === 'e' && b.gr) src = `<p class="src"><a href="https://www.goodreads.com/book/show/${encodeURIComponent(b.gr)}" target="_blank" rel="noopener">Otvoriť na Goodreads</a>${b._c ? ' · obálka: Open Library' : ''}</p>`;
-  $('sheet').innerHTML = `<div class="sheet"><div>${coverHTML(b, true)}${src}</div><div><h2>${esc(b.nazov)}</h2><p class="au">${esc(b.autor === '(neuvedený)' || !b.autor ? 'Autor neuvedený' : b.autor)}</p><table>${rows}</table>${b.pozn ? `<div class="note">${esc(b.pozn)}</div>` : ''}<div class="nav"><button class="btn" type="button" id="prev">← Predošlá</button><button class="btn" type="button" id="next">Ďalšia →</button></div></div></div>`;
+  if (tab !== 'k' && b.gr) src = `<p class="src"><a href="https://www.goodreads.com/book/show/${encodeURIComponent(b.gr)}" target="_blank" rel="noopener">Otvoriť na Goodreads</a>${b._c ? ' · obálka: Open Library' : ''}</p>`;
+  $('sheet').innerHTML = `<div class="sheet"><div>${coverHTML(b, true)}${src}</div><div><h2>${esc(b.nazov)}</h2><p class="au">${esc(b.autor === '(neuvedený)' || !b.autor ? 'Autor neuvedený' : b.autor)}</p><table>${rows}</table>${b.pozn ? `<div class="note">${esc(b.pozn)}</div>` : ''}<p class="src" id="dmsg" role="status"></p><div class="nav"><button class="btn" type="button" id="prev">← Predošlá</button><button class="btn" type="button" id="next">Ďalšia →</button></div></div></div>`;
+  if ($('dcat')) $('dcat').value = b._cat;
   $('prev').disabled = cur <= 0; $('next').disabled = cur < 0 || cur >= list.length - 1;
   if (!$('dlg').open) $('dlg').showModal();
 };
@@ -341,121 +430,137 @@ const parseCSV = text => {
   const h = rows.shift() || [];
   return rows.filter(r => r.length > 1).map(r => Object.fromEntries(h.map((k, i) => [k.trim(), (r[i] || '').trim()])));
 };
-const EBIND = /kindle|e-?book|nook|kobo|digital|elektron|epub/i;
 const STAV = { 'read': 'Prečítaná', 'currently-reading': 'Práve čítam', 'to-read': 'Chcem prečítať' };
 const skDate = s => { const m = /^(\d{4})\/(\d{1,2})\/(\d{1,2})/.exec(s || ''); return m ? `${+m[3]}. ${+m[2]}. ${m[1]}` : ''; };
 const isoDate = s => { const m = /^(\d{4})\/(\d{1,2})\/(\d{1,2})/.exec(s || ''); return m ? `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}` : ''; };
-const shelvesOf = r => (r['Bookshelves'] || '').split(',').map(s => s.trim()).filter(Boolean);
 const mapGR = r => {
   let nazov = r['Title'] || '', seria = '';
   const m = /\s*\(([^()]*#[^()]*)\)\s*$/.exec(nazov);
   if (m) { seria = m[1]; nazov = nazov.slice(0, m.index); }
-  const ex = r['Exclusive Shelf'] || '';
-  const rate = num(r['My Rating']), avg = num(r['Average Rating']);
+  const ex = r['Exclusive Shelf'] || '', rate = num(r['My Rating']);
   const clean = s => (s || '').replace(/^="?|"$/g, '');
+  const shelves = (r['Bookshelves'] || '').split(',').map(s => s.trim()).filter(Boolean);
   const o = {
-    nazov, seria, autor: r['Author'] || '', dalsi: r['Additional Authors'] || '',
-    isbn: clean(r['ISBN13']) || clean(r['ISBN']), vyd: r['Publisher'] || '', vazba: r['Binding'] || '',
+    gr: r['Book Id'] || '', nazov, seria, autor: r['Author'] || '', dalsi: r['Additional Authors'] || '',
+    isbn: clean(r['ISBN13']) || clean(r['ISBN']), isbn10: clean(r['ISBN']), vyd: r['Publisher'] || '', vazba: r['Binding'] || '',
     strany: r['Number of Pages'] || '', rokv: r['Year Published'] || '', rok1: r['Original Publication Year'] || '',
-    hodn: rate ? String(rate) : '', priemer: avg ? avg.toFixed(2).replace('.', ',') : '',
-    stav: STAV[ex] || ex, precitana: ex === 'read' ? 'Áno' : 'Nie',
-    datprec: skDate(r['Date Read']), _read: isoDate(r['Date Read']),
-    pridana: skDate(r['Date Added']), _add: isoDate(r['Date Added']),
-    police: shelvesOf(r).filter(s => s !== ex && !STAV[s]).join(', '),
-    pozn: (r['My Review'] || '').replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '').trim(),
-    gr: r['Book Id'] || ''
+    hodn: rate ? String(rate) : '', stav: STAV[ex] || ex, precitana: ex === 'read' ? 'Áno' : 'Nie',
+    datprec: skDate(r['Date Read']), _read: isoDate(r['Date Read']), pridana: skDate(r['Date Added']), _add: isoDate(r['Date Added']),
+    _shelves: shelves, police: shelves.filter(s => s !== ex && !STAV[s]).join(', '), vlastni: r['Owned Copies'] || '',
+    pozn: (r['My Review'] || '').replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '').trim()
   };
-  Object.keys(o).forEach(k => { if (!o[k]) delete o[k]; });
+  Object.keys(o).forEach(k => { if (!o[k] || (Array.isArray(o[k]) && !o[k].length)) delete o[k]; });
   return o;
 };
 const repoLinks = () => {
-  const h = location.hostname, m = /^([^.]+)\.github\.io$/i.exec(h);
+  const m = /^([^.]+)\.github\.io$/i.exec(location.hostname);
   if (!m) return null;
   const repo = location.pathname.split('/').filter(Boolean)[0] || `${m[1]}.github.io`;
-  return { upload: `https://github.com/${m[1]}/${repo}/upload/main`, repo: `https://github.com/${m[1]}/${repo}` };
+  return `https://github.com/${m[1]}/${repo}/upload/main`;
 };
 
-let rowsGR = [];
-const impStep1 = () => {
-  $('sheet').innerHTML = `<div class="imp"><h2>E-knihy z Goodreads</h2>
+const impOpen = () => {
+  mode = 'imp';
+  $('sheet').innerHTML = `<div class="imp"><h2>Knihy z Goodreads</h2>
   <ol><li>Na Goodreads otvor <a href="https://www.goodreads.com/review/import" target="_blank" rel="noopener">My Books → Import and export</a> a klikni <b>Export Library</b>.</li>
   <li>Po chvíli sa objaví odkaz <i>Your export from …</i>. Stiahni súbor <code>goodreads_library_export.csv</code>.</li>
   <li>Vyber ho tu:</li></ol>
   <input type="file" id="grf" accept=".csv,text/csv" aria-label="Súbor s exportom z Goodreads">
+  <p>Tvoje ručné zmeny zaradenia z minulých importov ostanú zachované.</p>
   <div id="grout" role="status"></div></div>`;
   if (!$('dlg').open) $('dlg').showModal();
 };
-const impStep2 = () => {
-  const shelves = {};
-  rowsGR.forEach(r => new Set(shelvesOf(r).concat(r['Exclusive Shelf'] || [])).forEach(s => { if (!STAV[s]) shelves[s] = (shelves[s] || 0) + 1; }));
-  const nb = rowsGR.filter(r => EBIND.test(r['Binding'] || '')).length;
-  const choices = [['bind', `Podľa formátu: e-knihy / Kindle (${nb})`], ...Object.entries(shelves).sort((a, b) => b[1] - a[1]).map(([s, n]) => ['shelf:' + s, `Polička „${s}“ (${n})`]), ['all', `Všetky knihy z Goodreads (${rowsGR.length})`]];
-  const guess = Object.keys(shelves).find(s => /e-?book|e-?kni|kindle|ebook|elektr/i.test(s));
-  $('grout').innerHTML = `<p class="ok">Načítaných ${rowsGR.length} kníh.</p>
-  <label for="grsel"><b>Ktoré z nich sú e-knihy?</b></label>
-  <select id="grsel">${opts(choices)}</select>
-  <button class="btn go" type="button" id="grgo">Zašifrovať a uložiť</button>`;
-  $('grsel').value = guess ? 'shelf:' + guess : nb ? 'bind' : 'all';
+
+/* správa zaradenia: zoznam všetkých kníh z Goodreads s výberom Doma / E-kniha / Požičaná */
+let mcat = 'd';
+const mgrOpen = (intro, c) => {
+  mode = 'mgr'; if (c) mcat = c;
+  const n = k => GRB().filter(b => b._cat === k).length;
+  const nh = GRB().filter(b => b._hand).length;
+  $('sheet').innerHTML = `<div class="imp"><h2>Zaradenie kníh z Goodreads</h2>
+  ${intro ? `<p class="ok">${intro}</p>` : ''}
+  <p>Pri každej knihe môžeš zaradenie zmeniť. Knihy „Doma“ sa nezobrazujú, lebo už sú v záložke Knihy.</p>
+  <div class="mf"><select id="mcat" aria-label="Zobraziť">${opts([['d', `Doma (${n('d')})`], ['e', `E-knihy (${n('e')})`], ['p', `Požičané (${n('p')})`], ['h', `Zmenené ručne (${nh})`], ['', `Všetky (${GRB().length})`]])}</select>
+  <input type="search" id="mq" placeholder="Hľadaj názov alebo autora…" aria-label="Hľadať"></div>
+  <div class="ml" id="mlist"></div>
+  <button class="btn go" type="button" data-save>Uložiť na GitHub…</button></div>`;
+  $('mcat').value = mcat; mlist();
+  if (!$('dlg').open) $('dlg').showModal();
 };
-const impStep3 = async () => {
-  const v = $('grsel').value;
-  const pick = v === 'all' ? rowsGR : v === 'bind' ? rowsGR.filter(r => EBIND.test(r['Binding'] || '')) : rowsGR.filter(r => { const s = v.slice(6); return shelvesOf(r).includes(s) || r['Exclusive Shelf'] === s; });
-  const books = pick.map(mapGR);
-  const d = new Date(), when = `${d.getDate()}. ${d.getMonth() + 1}. ${d.getFullYear()}`;
-  $('grgo').disabled = true; $('grgo').textContent = 'Šifrujem…';
-  try {
-    const enc = await encrypt(bits, { books, updated: when });
-    const js = `window.ENC_EKNIHY=${JSON.stringify(enc)};\n`;
-    const url = URL.createObjectURL(new Blob([js], { type: 'text/javascript' }));
-    const a = document.createElement('a'); a.href = url; a.download = 'eknihy.js'; document.body.append(a); a.click(); a.remove();
-    SETS.e = Object.assign(SETS.e, { B: prep(books, 'e'), stale: false, when }); counts();
-    const L = repoLinks();
-    $('grout').innerHTML = `<div class="ok"><p><b>Hotovo, ${books.length} e-kníh je zašifrovaných.</b> Súbor <code>eknihy.js</code> sa stiahol (<a href="${url}" download="eknihy.js">stiahnuť znova</a>).</p></div>
-    <p>Teraz ich vidíš len ty v tomto okne. Aby boli v knižnici natrvalo a na všetkých zariadeniach, nahraj súbor na GitHub:</p>
-    <ol><li>Otvor ${L ? `<a href="${L.upload}" target="_blank" rel="noopener">nahrávanie súborov do repozitára</a>` : 'repozitár knižnice na GitHube a klikni <b>Add file → Upload files</b>'}.</li>
-    <li>Pretiahni tam súbor <code>eknihy.js</code> (starý sa nahradí).</li>
-    <li>Klikni <b>Commit changes</b>. Do pár minút sa e-knihy objavia na stránke.</li></ol>
-    <button class="btn" type="button" id="grdone">Pozrieť e-knihy</button>`;
-    setTab('e');
-  } catch (e) {
-    console.error(e);
-    if (!$('grgo')) return;
-    $('grout').insertAdjacentHTML('beforeend', '<p class="err">Šifrovanie zlyhalo. Skús novší prehliadač (Chrome, Edge, Firefox, Safari).</p>');
-    $('grgo').disabled = false; $('grgo').textContent = 'Zašifrovať a uložiť';
-  }
+const mlist = () => {
+  mcat = $('mcat').value;
+  const q = fold($('mq').value.trim()).split(/\s+/).filter(Boolean);
+  const L = GRB().filter(b => (mcat === '' || (mcat === 'h' ? b._hand : b._cat === mcat)) && q.every(w => fold(b.nazov + ' ' + b.autor).includes(w)))
+    .sort((a, b) => (a.autor || '').localeCompare(b.autor || '', 'sk') || a.nazov.localeCompare(b.nazov, 'sk'));
+  $('mlist').innerHTML = L.length ? L.map(b => `<div class="mr"><div><b>${esc(b.nazov)}</b><span>${esc(b.autor)}${b.stav ? ' · ' + esc(b.stav) : ''}</span><span class="${b._hand ? 'hand' : ''}" data-why>${esc(b._why)}</span></div><select data-g="${esc(b.gr)}" aria-label="Zaradenie: ${esc(b.nazov)}">${opts(Object.entries(CAT).map(([k, l]) => [k, l.replace(' z Knižnice Petržalka', '')]))}</select></div>`).join('') : '<p class="empty">Žiadne knihy.</p>';
+  L.forEach(b => { const s = $('mlist').querySelector(`select[data-g="${CSS.escape(b.gr)}"]`); if (s) s.value = b._cat; });
+};
+
+const saveOpen = async () => {
+  mode = 'save';
+  const enc = await encrypt(bits, GR);
+  const url = URL.createObjectURL(new Blob([`window.ENC_GR=${JSON.stringify(enc)};\n`], { type: 'text/javascript' }));
+  const a = document.createElement('a'); a.href = url; a.download = 'goodreads.js'; document.body.append(a); a.click(); a.remove();
+  const up = repoLinks();
+  $('sheet').innerHTML = `<div class="imp"><h2>Uložiť na GitHub</h2>
+  <p class="ok"><b>Súbor <code>goodreads.js</code> sa stiahol</b> (zašifrovaný tvojím heslom). <a href="${url}" download="goodreads.js">Stiahnuť znova</a></p>
+  <ol><li>Otvor ${up ? `<a href="${up}" target="_blank" rel="noopener">nahrávanie súborov do repozitára</a>` : 'repozitár knižnice na GitHube a klikni <b>Add file → Upload files</b>'}.</li>
+  <li>Pretiahni tam súbor <code>goodreads.js</code> (starý sa nahradí).</li>
+  <li>Klikni <b>Commit changes</b>. Do pár minút to uvidia všetci, aj na iných zariadeniach.</li></ol>
+  <p>Kým to nenahráš, zmeny vidíš len na tomto zariadení.</p>
+  <button class="btn" type="button" data-close>Hotovo</button></div>`;
+  if (!$('dlg').open) $('dlg').showModal();
 };
 
 /* ---------- udalosti ---------- */
-$('grid').addEventListener('click', e => { if (e.target.closest('[data-imp]')) return impStep1(); const el = e.target.closest('.bk'); if (el) open(+el.dataset.id); });
-$('cvinfo').addEventListener('click', e => { if (e.target.closest('[data-imp]')) impStep1(); });
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-imp],[data-mgr],[data-save],[data-close]');
+  if (!t) return;
+  if (t.dataset.imp !== undefined) impOpen();
+  else if (t.dataset.mgr !== undefined) mgrOpen();
+  else if (t.dataset.save !== undefined) saveOpen();
+  else $('dlg').close();
+});
+$('grid').addEventListener('click', e => { const el = e.target.closest('.bk'); if (el) open(+el.dataset.id); });
 document.addEventListener('error', e => { const im = e.target; if (im.tagName === 'IMG' && im.dataset.gen && B[+im.dataset.gen]) im.outerHTML = genHTML(B[+im.dataset.gen]); }, true);
 document.addEventListener('load', e => { const im = e.target; if (im.tagName === 'IMG' && im.dataset.gen && im.naturalWidth < 5 && B[+im.dataset.gen]) im.outerHTML = genHTML(B[+im.dataset.gen]); }, true);
-$('sheet').addEventListener('click', e => {
-  if (e.target.id === 'prev') step(-1); if (e.target.id === 'next') step(1);
-  if (e.target.id === 'grgo') impStep3();
-  if (e.target.id === 'grdone') $('dlg').close();
-});
+$('sheet').addEventListener('click', e => { if (e.target.id === 'prev') step(-1); if (e.target.id === 'next') step(1); });
+$('sheet').addEventListener('input', e => { if (e.target.id === 'mq') mlist(); });
 $('sheet').addEventListener('change', async e => {
-  if (e.target.id !== 'grf' || !e.target.files[0]) return;
-  try {
-    rowsGR = parseCSV(await e.target.files[0].text());
-    if (!rowsGR.length || !('Title' in rowsGR[0]) || !('Exclusive Shelf' in rowsGR[0])) throw 0;
-    impStep2();
-  } catch (err) { $('grout').innerHTML = '<p class="err">Toto nevyzerá ako export z Goodreads. Vyber súbor goodreads_library_export.csv.</p>'; }
+  const t = e.target;
+  if (t.id === 'mcat') return mlist();
+  if (t.tagName === 'SELECT' && t.dataset.g) {
+    const b = setCat(t.dataset.g, t.value); if (!b) return;
+    if (t.id === 'dcat') { $('dmsg').textContent = `Presunuté: ${CAT[b._cat]}. Zmena sa prejaví po zatvorení okna.`; }
+    else { const w = t.closest('.mr').querySelector('[data-why]'); w.textContent = b._why; w.className = b._hand ? 'hand' : ''; }
+    return;
+  }
+  if (t.id === 'grf' && t.files[0]) {
+    try {
+      const rows = parseCSV(await t.files[0].text());
+      if (!rows.length || !('Title' in rows[0]) || !('Exclusive Shelf' in rows[0])) throw 0;
+      const d = new Date();
+      GR = { books: rows.map(mapGR), ovr: (GR && GR.ovr) || {}, updated: `${d.getDate()}. ${d.getMonth() + 1}. ${d.getFullYear()}` };
+      regroup(); await saveDraft();
+      const n = k => GRB().filter(b => b._cat === k).length;
+      mgrOpen(`Načítaných ${GR.books.length} kníh: <b>${n('d')} doma</b>, ${n('e')} e-kníh, ${n('p')} požičaných. Najprv skontroluj knihy, ktoré som našla v domácej knižnici:`, 'd');
+    } catch (err) { $('grout').innerHTML = '<p class="err">Toto nevyzerá ako export z Goodreads. Vyber súbor goodreads_library_export.csv.</p>'; }
+  }
 });
+$('dlg').addEventListener('close', () => { if (GR) refresh(); mode = ''; });
 $('close').addEventListener('click', () => $('dlg').close());
 $('dlg').addEventListener('click', e => { if (e.target === $('dlg')) $('dlg').close(); });
-document.addEventListener('keydown', e => { if (!$('dlg').open || !$('prev')) return; if (e.key === 'ArrowLeft') step(-1); if (e.key === 'ArrowRight') step(1); });
+document.addEventListener('keydown', e => { if (!$('dlg').open || mode !== 'book' || e.target.tagName === 'SELECT') return; if (e.key === 'ArrowLeft') step(-1); if (e.key === 'ArrowRight') step(1); });
 $('more').addEventListener('click', () => { shown += PAGE; render(); });
 document.querySelectorAll('.tab').forEach(el => el.addEventListener('click', () => { if (el.dataset.tab !== tab) setTab(el.dataset.tab); }));
 let tm; $('q').addEventListener('input', () => { clearTimeout(tm); tm = setTimeout(apply, 150); });
 ids.filter(i => i !== 'q').forEach(i => $(i).addEventListener('change', apply));
 $('reset').addEventListener('click', () => { $('q').value = ''; ['typ', 'prec', 'zaner', 'jaz'].forEach(i => $(i).value = ''); $('onlyc').checked = false; apply(); });
 
-counts();
-let t0 = 'k'; try { t0 = sessionStorage.getItem('kniznica-tab') === 'e' ? 'e' : 'k'; } catch (e) {}
-setTab(t0);
-if (!SETS.k.B.length && tab === 'k') $('count').textContent = 'Zoznam kníh je prázdny.';
+regroup();
+let t0 = 'k'; try { t0 = sessionStorage.getItem('kniznica-tab') || 'k'; } catch (e) {}
+setTab(SETS[t0] ? t0 : 'k');
+if (!HOME.length && tab === 'k') $('count').textContent = 'Zoznam kníh je prázdny.';
 }
 }
 </script>
