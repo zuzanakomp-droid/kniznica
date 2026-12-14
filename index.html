@@ -103,6 +103,22 @@ dialog::backdrop{background:rgb(20 10 8/.55)}
 .cov p{margin:6px 0}
 .cov input{font:15px Inter,system-ui,sans-serif;width:100%;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;min-height:40px;padding:4px 10px}
 .cov .nav{margin-top:8px}
+.ff{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px 12px}
+.ff label{display:flex;flex-direction:column;gap:3px;font-size:13px;color:var(--mute)}
+.ff input,.ff select{font:15px Inter,system-ui,sans-serif;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;min-height:40px;padding:4px 10px;width:100%}
+.ff .wide{grid-column:1/-1}
+.scan{position:relative;background:#000;border-radius:10px;overflow:hidden;max-height:46vh;display:none}
+.scan video{width:100%;max-height:46vh;object-fit:cover;display:block}
+.scan::after{content:"";position:absolute;left:12%;right:12%;top:50%;height:2px;background:#e33;box-shadow:0 0 8px #e33}
+.addrow{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.addrow input{flex:1 1 180px}
+.hit{display:flex;gap:14px;align-items:flex-start}
+.hit img{width:70px;border-radius:3px;box-shadow:0 3px 8px rgb(0 0 0/.25)}
+.alert{background:light-dark(#fdecea,#3a1c1a);border-radius:8px;padding:10px 12px}
+.lst{border:1px solid var(--line);border-radius:8px}
+.lst div{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:6px 10px;border-top:1px solid var(--line)}
+.lst div:first-child{border-top:0}
+.lst button{border:0;background:none;color:var(--mute);font-size:20px;cursor:pointer;min-width:36px;min-height:36px}
 .sheet select{font:15px Inter,system-ui,sans-serif;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;min-height:40px;padding:4px 8px}
 </style>
 </head>
@@ -119,7 +135,7 @@ dialog::backdrop{background:rgb(20 10 8/.55)}
 </div>
 <div id="app" hidden>
 <header class="top">
-  <div class="hl"><h1>Knižnica</h1><button class="btn" id="logout" type="button">Zamknúť</button></div>
+  <div class="hl"><h1>Knižnica</h1><button class="btn" id="addbk" type="button">+ Pridať knihu</button><button class="btn" id="logout" type="button">Zamknúť</button></div>
   <div class="stats" id="stats"></div>
 </header>
 <nav class="tabs" role="tablist" aria-label="Zbierka">
@@ -626,6 +642,145 @@ const saveOpen = async () => {
   if (!$('dlg').open) $('dlg').showModal();
 };
 
+/* ---------- pridanie knihy: skenovanie ISBN → údaje → riadok do Excelu ---------- */
+const COLS = [['typ', 'Typ'], ['autor', 'Autor'], ['dalsi', 'Ďalší autori'], ['nazov', 'Názov'], ['povodny', 'Pôvodný názov'], ['vyd', 'Vydavateľstvo'], ['isbn', 'ISBN'], ['preklad', 'Preklad'], ['jazyk', 'Jazyk'], ['rok1', 'Rok 1. vydania'], ['rokv', 'Rok vydania'], ['vydanie', 'Vydanie'], ['strany', 'Počet strán'], ['seria', 'Séria/edícia'], ['zaner', 'Žáner'], ['kupena', 'Kúpená v roku'], ['obchod', 'Kúpené v'], ['cena', 'Cena (€)'], ['hodn', 'Hodnotenie (1–5)'], ['precitana', 'Prečítaná'], ['rokprec', 'Rok prečítania'], ['vek', 'Vek od (roky)'], ['pozn', 'Poznámky'], ['_r', 'Pôvodný riadok'], ['_o', 'Na opravu']];
+const FORM = COLS.filter(([k]) => k[0] !== '_');
+const LIST = 'kniznica-na-pridanie';
+const getList = () => { try { return JSON.parse(localStorage.getItem(LIST) || '[]'); } catch (e) { return []; } };
+const setList = l => { try { localStorage.setItem(LIST, JSON.stringify(l)); } catch (e) {} };
+const commaAuthors = HOME.filter(h => /,/.test(h.autor || '')).length > HOME.length / 2;
+const dalsiSep = HOME.some(h => /;/.test(h.dalsi || '')) ? '; ' : ', ';
+const fmtAuthor = a => { a = String(a || '').trim(); if (!commaAuthors || !a || a.includes(',')) return a; const p = a.split(/\s+/); return p.length > 1 ? p.pop() + ', ' + p.join(' ') : a; };
+const mostCommon = k => { const c = {}; HOME.forEach(h => { if (h[k]) c[h[k]] = (c[h[k]] || 0) + 1; }); return Object.entries(c).sort((a, b) => b[1] - a[1]).map(x => x[0]); };
+const LANG = { sk: ['slov', 'sk'], cs: ['ces', 'cesk', 'czech', 'cz', 'cs'], en: ['angl', 'engl', 'en'], de: ['nem', 'de'], pl: ['pol', 'pl'], hu: ['mad', 'hu'], fr: ['fran', 'fr'], ru: ['rus', 'ru'], es: ['span', 'es'], it: ['tal', 'it'] };
+const langOf = code => { const c = LANG[String(code || '').slice(0, 2).toLowerCase()]; if (!c) return ''; const L = mostCommon('jazyk'); return L.find(v => c.some(x => fold(v) === x || fold(v).startsWith(x) || fold(v).startsWith('o' + x))) || ''; };
+const validIsbn = s => { s = String(s || '').replace(/[^0-9Xx]/g, ''); if (s.length === 10) s = isbn13(s); if (!/^97[89]\d{10}$/.test(s)) return ''; let t = 0; for (let i = 0; i < 12; i++) t += +s[i] * (i % 2 ? 3 : 1); return (10 - t % 10) % 10 === +s[12] ? s : ''; };
+const getJSON = async (url, ms = 8000) => { const c = new AbortController(), t = setTimeout(() => c.abort(), ms); try { const r = await fetch(url, { signal: c.signal }); return r.ok ? await r.json() : null; } catch (e) { return null; } finally { clearTimeout(t); } };
+const lookup = async i => {
+  const out = { src: [] };
+  const [g, o] = await Promise.all([
+    getJSON(`https://www.googleapis.com/books/v1/volumes?q=isbn:${i}`),
+    getJSON(`https://openlibrary.org/api/books?bibkeys=ISBN:${i}&format=json&jscmd=data`)
+  ]);
+  const v = g && g.items && g.items[0] && g.items[0].volumeInfo;
+  if (v) { out.src.push('Google Books'); Object.assign(out, { nazov: v.title, authors: v.authors, vyd: v.publisher, rokv: (v.publishedDate || '').slice(0, 4), strany: v.pageCount, lang: v.language, img: v.imageLinks && (v.imageLinks.thumbnail || v.imageLinks.smallThumbnail) }); }
+  const ol = o && o['ISBN:' + i];
+  if (ol) {
+    out.src.push('Open Library');
+    const y = /(\d{4})/.exec(ol.publish_date || '');
+    const f = { nazov: ol.title, authors: (ol.authors || []).map(a => a.name), vyd: ol.publishers && ol.publishers[0] && ol.publishers[0].name, rokv: y && y[1], strany: ol.number_of_pages, img: ol.cover && ol.cover.medium };
+    Object.keys(f).forEach(k => { if (!out[k] || (Array.isArray(out[k]) && !out[k].length)) out[k] = f[k]; });
+  }
+  if (out.img) out.img = out.img.replace(/^http:/, 'https:');
+  return out;
+};
+
+let reader = null, addData = {}, addMsg = '';
+const loadZX = () => window.ZXing ? Promise.resolve() : new Promise((ok, no) => { const sc = document.createElement('script'); sc.src = 'lib/zxing.min.js'; sc.onload = ok; sc.onerror = no; document.head.append(sc); });
+const zxReader = () => { const h = new Map(); h.set(ZXing.DecodeHintType.POSSIBLE_FORMATS, [ZXing.BarcodeFormat.EAN_13]); return new ZXing.BrowserMultiFormatReader(h); };
+const stopScan = () => { if (reader) { try { reader.reset(); } catch (e) {} reader = null; } if ($('scanbox')) $('scanbox').style.display = 'none'; };
+const startScan = async () => {
+  $('addmsg').textContent = 'Zapínam kameru…';
+  try { await loadZX(); } catch (e) { $('addmsg').textContent = 'Čítačku kódov sa nepodarilo načítať.'; return; }
+  stopScan(); $('scanbox').style.display = 'block';
+  reader = zxReader();
+  try {
+    await reader.decodeFromConstraints({ video: { facingMode: 'environment' } }, $('scanv'), res => {
+      if (!res) return;
+      const i = validIsbn(res.getText());
+      if (i) { stopScan(); findIsbn(i); }
+      else $('addmsg').textContent = `Kód ${res.getText()} nie je ISBN knihy. Skús čiarový kód, nad ktorým je napísané ISBN.`;
+    });
+    $('addmsg').textContent = 'Namier kameru na čiarový kód na zadnej strane knihy.';
+  } catch (e) { stopScan(); $('addmsg').textContent = 'Kameru sa nepodarilo zapnúť. Povoľ prístup ku kamere, alebo odfoť kód tlačidlom „Odfotiť kód“, alebo ISBN napíš ručne.'; }
+};
+const scanPhoto = async f => {
+  $('addmsg').textContent = 'Hľadám kód na fotke…';
+  try { await loadZX(); const u = URL.createObjectURL(f); const r = await zxReader().decodeFromImageUrl(u); URL.revokeObjectURL(u); const i = validIsbn(r.getText()); if (i) return findIsbn(i); $('addmsg').textContent = `Kód ${r.getText()} nie je ISBN knihy.`; }
+  catch (e) { $('addmsg').textContent = 'Na fotke som kód nenašla. Odfoť ho zblízka a ostro, alebo ISBN napíš ručne.'; }
+};
+
+const findIsbn = async i => {
+  $('isbnin').value = i; $('addmsg').textContent = 'Hľadám knihu ' + i + '…'; $('addres').innerHTML = '';
+  const notes = [];
+  const home = byIsbn.get(i);
+  if (home) notes.push(`<p class="alert"><b>Túto knihu už máš doma:</b> ${esc(home.nazov)}${home.autor ? ' – ' + esc(home.autor) : ''}${goneOf(home._hk) ? ` (${GONE[goneOf(home._hk)].toLowerCase()})` : ''}</p>`);
+  const gr = GRB().find(b => [b.isbn, b.isbn10].map(isbn13).includes(i));
+  if (gr) { const g = prep([gr], 'e')[0]; notes.push(`<p class="ok">Na Goodreads: <b>${esc(g.stav || '')}</b>${g.datprec ? ', dočítaná ' + esc(g.datprec) : ''}${g.trvanie && g._read ? ', čítala si ' + esc(g.trvanie) : ''}${g.hodn ? ', hodnotenie ' + esc(g.hodn) + '/5' : ''}.</p>`); }
+  const L = await lookup(i);
+  const authors = (L.authors || []).filter(Boolean);
+  const year = new Date().getFullYear();
+  const d = {
+    typ: mostCommon('typ')[0] || '', isbn: i, kupena: String(year), precitana: 'Nie',
+    nazov: (gr && gr.nazov) || L.nazov || '', seria: ((gr && gr.seria) || '').replace(/,?\s*#(\d+)$/, ' $1'),
+    autor: fmtAuthor((gr && gr.autor) || authors[0] || ''), dalsi: (gr && gr.dalsi ? gr.dalsi.split(/,\s*/) : authors.slice(1)).map(fmtAuthor).join(dalsiSep),
+    vyd: (gr && gr.vyd) || L.vyd || '', rokv: (gr && gr.rokv) || L.rokv || '', rok1: (gr && gr.rok1) || '', strany: String((gr && gr.strany) || L.strany || ''),
+    jazyk: langOf(L.lang)
+  };
+  if (gr && gr.stav === 'Prečítaná') { d.precitana = 'Áno'; d.rokprec = (gr._read || '').slice(0, 4); if (gr.hodn) d.hodn = gr.hodn; }
+  addData = d;
+  const found = gr || L.src.length;
+  $('addmsg').textContent = found ? `Údaje som našla${L.src.length ? ' (' + L.src.join(', ') + (gr ? ', Goodreads' : '') + ')' : ' (Goodreads)'}. Skontroluj ich a doplň, čo chýba.` : 'Knihu som na internete nenašla. Vyplň údaje ručne.';
+  const img = L.img || (gr ? 'covers/gr-' + gr.gr + '.jpg' : '');
+  $('addres').innerHTML = notes.join('') + `<div class="hit">${img ? `<img src="${esc(img)}" alt="" onerror="this.remove()">` : ''}<p class="src" style="margin:0"><a href="https://www.goodreads.com/search?q=${i}" target="_blank" rel="noopener">Otvoriť na Goodreads</a> (pridať na poličku)</p></div>` + formHTML(d);
+};
+const formHTML = d => {
+  const dl = (id, k) => `<datalist id="${id}">${mostCommon(k).slice(0, 60).map(v => `<option value="${esc(v)}">`).join('')}</datalist>`;
+  const field = ([k, l]) => {
+    const v = esc(d[k] || '');
+    if (k === 'typ') return `<label>${l}<select data-k="typ">${uniq(['Dospelí', 'Detské', ...mostCommon('typ')]).map(o => `<option${o === d.typ ? ' selected' : ''}>${esc(o)}</option>`).join('')}</select></label>`;
+    if (k === 'precitana') return `<label>${l}<select data-k="precitana">${['Nie', 'Áno'].map(o => `<option${o === d.precitana ? ' selected' : ''}>${o}</option>`).join('')}</select></label>`;
+    const list = { jazyk: 'dl-j', zaner: 'dl-z', obchod: 'dl-o', vyd: 'dl-v', preklad: 'dl-p' }[k];
+    const num = ['rok1', 'rokv', 'strany', 'kupena', 'hodn', 'rokprec', 'vek'].includes(k) ? ' inputmode="numeric"' : k === 'cena' ? ' inputmode="decimal"' : '';
+    return `<label class="${['nazov', 'pozn'].includes(k) ? 'wide' : ''}">${l}<input data-k="${k}" value="${v}"${list ? ` list="${list}"` : ''}${num}></label>`;
+  };
+  return `<div class="ff" id="addform">${FORM.map(field).join('')}</div>${dl('dl-j', 'jazyk')}${dl('dl-z', 'zaner')}${dl('dl-o', 'obchod')}${dl('dl-v', 'vyd')}${dl('dl-p', 'preklad')}
+  <div class="nav" style="flex-wrap:wrap"><button class="btn go" type="button" id="addcopy">Kopírovať do Excelu</button><button class="btn" type="button" id="addlist">Pridať do zoznamu</button></div>`;
+};
+const readForm = () => { const o = {}; document.querySelectorAll('#addform [data-k]').forEach(el => o[el.dataset.k] = el.value.trim()); return o; };
+const cell = (k, v) => { v = String(v ?? ''); if (k === 'cena') v = v.replace('.', ','); return v; };
+const toHTML = rows => `<table>${rows.map(r => `<tr>${COLS.map(([k]) => `<td${['isbn', 'nazov', 'autor', 'povodny'].includes(k) ? ` style="mso-number-format:'\\@'"` : ''}>${esc(cell(k, r[k]))}</td>`).join('')}</tr>`).join('')}</table>`;
+const toTSV = rows => rows.map(r => COLS.map(([k]) => cell(k, r[k]).replace(/[\t\n\r]+/g, ' ')).join('\t')).join('\n');
+const copyRows = async rows => {
+  const html = toHTML(rows), txt = toTSV(rows);
+  try { await navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([html], { type: 'text/html' }), 'text/plain': new Blob([txt], { type: 'text/plain' }) })]); return true; }
+  catch (e) { try { await navigator.clipboard.writeText(txt); return true; } catch (e2) { return false; } }
+};
+const listHTML = () => {
+  const l = getList();
+  return l.length ? `<h3 style="margin:8px 0 0">Na pridanie do Excelu (${l.length})</h3><div class="lst">${l.map((r, i) => `<div><span><b>${esc(r.nazov || '(bez názvu)')}</b> <small style="color:var(--mute)">${esc(r.autor || '')} · ${esc(r.isbn || '')}</small></span><button type="button" data-del="${i}" aria-label="Odstrániť zo zoznamu">×</button></div>`).join('')}</div>
+  <div class="nav" style="flex-wrap:wrap"><button class="btn go" type="button" id="listcopy">Kopírovať všetky do Excelu</button><button class="btn" type="button" id="listcsv">Stiahnuť ako súbor</button><button class="btn" type="button" id="listclear">Vymazať zoznam</button></div>` : '';
+};
+const addOpen = () => {
+  mode = 'add';
+  $('sheet').innerHTML = `<div class="imp"><h2>Pridať knihu</h2>
+  <div class="addrow"><button class="btn go" type="button" id="scango">📷 Skenovať čiarový kód</button>
+  <label class="btn" style="display:inline-flex;align-items:center;cursor:pointer">Odfotiť kód<input type="file" id="scanph" accept="image/*" capture="environment" hidden></label></div>
+  <div class="scan" id="scanbox"><video id="scanv" playsinline muted></video></div>
+  <div class="addrow"><input id="isbnin" inputmode="numeric" placeholder="alebo napíš ISBN" aria-label="ISBN"><button class="btn" type="button" id="isbngo">Hľadať</button></div>
+  <p id="addmsg" role="status"></p><div id="addres"></div><div id="addlst">${listHTML()}</div>
+  <p class="src">Do Excelu: klikni do prvej bunky (stĺpec Typ) prázdneho riadku a daj <b>Vložiť</b> (Ctrl+V). Údaje sa rozdelia do stĺpcov v poradí Typ, Autor, … Na opravu.</p></div>`;
+  if (!$('dlg').open) $('dlg').showModal();
+};
+const addMsgFlash = t => { $('addmsg').textContent = t; };
+$('addbk').addEventListener('click', addOpen);
+$('sheet').addEventListener('click', async e => {
+  const id = e.target.id;
+  if (id === 'scango') startScan();
+  if (id === 'isbngo') { const i = validIsbn($('isbnin').value); if (i) findIsbn(i); else addMsgFlash('Toto nie je platné ISBN. Skontroluj číslice (10 alebo 13).'); }
+  if (id === 'addcopy') { const ok = await copyRows([readForm()]); addMsgFlash(ok ? 'Skopírované. V Exceli klikni do stĺpca Typ v prázdnom riadku a daj Vložiť (Ctrl+V).' : 'Kopírovanie sa nepodarilo. Pridaj knihu do zoznamu a stiahni ho ako súbor.'); }
+  if (id === 'addlist') { const l = getList(); l.push(readForm()); setList(l); $('addlst').innerHTML = listHTML(); $('addres').innerHTML = ''; $('isbnin').value = ''; addMsgFlash('Pridané do zoznamu. Môžeš skenovať ďalšiu knihu.'); }
+  if (id === 'listcopy') { const ok = await copyRows(getList()); addMsgFlash(ok ? `Skopírovaných ${getList().length} kníh. V Exceli klikni do stĺpca Typ v prvom prázdnom riadku a daj Vložiť. Potom môžeš zoznam vymazať.` : 'Kopírovanie sa nepodarilo, stiahni zoznam ako súbor.'); }
+  if (id === 'listcsv') {
+    const csv = '﻿' + [COLS.map(c => c[1]), ...getList().map(r => COLS.map(([k]) => cell(k, r[k])))].map(r => r.map(v => /[;"\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v).join(';')).join('\r\n');
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = 'nove-knihy.csv'; document.body.append(a); a.click(); a.remove();
+  }
+  if (id === 'listclear' && confirm('Vymazať zoznam kníh na pridanie?')) { setList([]); $('addlst').innerHTML = ''; }
+  if (e.target.dataset.del !== undefined) { const l = getList(); l.splice(+e.target.dataset.del, 1); setList(l); $('addlst').innerHTML = listHTML(); }
+});
+$('sheet').addEventListener('change', e => { if (e.target.id === 'scanph' && e.target.files[0]) scanPhoto(e.target.files[0]); });
+$('sheet').addEventListener('keydown', e => { if (e.target.id === 'isbnin' && e.key === 'Enter') $('isbngo').click(); });
+
 /* ---------- udalosti ---------- */
 document.addEventListener('click', e => {
   const t = e.target.closest('[data-imp],[data-mgr],[data-save],[data-close]');
@@ -705,7 +860,7 @@ $('sheet').addEventListener('change', async e => {
     } catch (err) { $('grout').innerHTML = '<p class="err">Toto nevyzerá ako export z Goodreads. Vyber súbor goodreads_library_export.csv.</p>'; }
   }
 });
-$('dlg').addEventListener('close', () => { if (GR) refresh(); mode = ''; });
+$('dlg').addEventListener('close', () => { stopScan(); if (GR) refresh(); mode = ''; });
 $('close').addEventListener('click', () => $('dlg').close());
 $('dlg').addEventListener('click', e => { if (e.target === $('dlg')) $('dlg').close(); });
 document.addEventListener('keydown', e => { if (!$('dlg').open || mode !== 'book' || ['SELECT', 'INPUT'].includes(e.target.tagName)) return; if (e.key === 'ArrowLeft') step(-1); if (e.key === 'ArrowRight') step(1); });
