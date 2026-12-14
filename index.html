@@ -236,10 +236,26 @@ const prep = (books, kind) => books.map((b, i) => {
   const o = Object.assign({}, b, { id: i });
   o._s = fold([o.nazov, o.povodny, o.autor, o.dalsi, o.isbn, o.seria, o.vyd, o.police].join(' '));
   if (kind === 'k') { o._c = o.cv ? { src: 'covers/' + o.cv, how: o.ch, page: o.cp } : null; o._tags = o.zaner ? [o.zaner] : []; o._st = o.precitana || ''; }
-  else { o._c = coverOf(o); o._tags = o.police ? o.police.split(', ') : []; o._st = o.stav || ''; }
+  else { readTime(o); o._c = coverOf(o); o._tags = o.police ? o.police.split(', ') : []; o._st = o.stav || ''; }
   return o;
 });
 const HOME = prep(data.books || [], 'k');
+
+/* dĺžka čítania: dátum pridania na Goodreads = začiatok, dátum prečítania = koniec */
+const skIso = s => { const [y, m, d] = s.split('-'); return `${+d}. ${+m}. ${y}`; };
+const dni = n => n === 1 ? '1 deň' : n < 5 ? n + ' dni' : n + ' dní';
+const readTime = o => {
+  if (o.stav === 'Chcem prečítať' || !o._add) return;
+  const own = GR && GR.start && GR.start[o.gr];
+  o._start = own || o._add; o._ownStart = !!own;
+  o.zaciatok = own ? skIso(own) + ' (upravené ručne)' : o.pridana; delete o.pridana;
+  const end = o._read ? Date.parse(o._read) : o.stav === 'Práve čítam' ? Date.now() : NaN;
+  const d = Math.floor((end - Date.parse(o._start)) / 864e5);
+  if (isNaN(d) || d < 0) return;
+  o._dni = d;
+  o.trvanie = o._read ? (d === 0 ? 'v ten istý deň (pridaná až po dočítaní?)' : dni(d)) : `čítam už ${dni(d)}`;
+  if (d > 90 && !own) o.trvanie += ' – možno bola najprv v Chcem čítať, začiatok môžeš upraviť pod obálkou';
+};
 
 /* obálky kníh z Goodreads: vlastná (vložená ručne) → obalkyknih.cz → Open Library → vygenerovaná */
 const BAD = new Set();
@@ -319,8 +335,8 @@ const setCat = (gid, c) => {
 };
 
 /* ---------- zbierky ---------- */
-const GSORTS = [['autor', 'Podľa autora'], ['nazov', 'Podľa názvu'], ['pridana', 'Naposledy pridané'], ['precdat', 'Naposledy prečítané'], ['hodn', 'Najlepšie hodnotené'], ['rokv', 'Podľa roku vydania']];
-const GROWS = [['seria', 'Séria'], ['dalsi', 'Ďalší autori'], ['stav', 'Stav'], ['datprec', 'Prečítaná'], ['pocet', 'Počet prečítaní'], ['hodn', 'Moje hodnotenie'], ['vazba', 'Formát'], ['vyd', 'Vydavateľstvo'], ['rokv', 'Rok vydania'], ['rok1', 'Rok 1. vydania'], ['strany', 'Počet strán'], ['isbn', 'ISBN'], ['police', 'Poličky'], ['pridana', 'Pridaná na Goodreads']];
+const GSORTS = [['autor', 'Podľa autora'], ['nazov', 'Podľa názvu'], ['pridana', 'Naposledy pridané'], ['precdat', 'Naposledy prečítané'], ['trvanie', 'Najdlhšie čítané'], ['rychlo', 'Najrýchlejšie prečítané'], ['hodn', 'Najlepšie hodnotené'], ['rokv', 'Podľa roku vydania']];
+const GROWS = [['seria', 'Séria'], ['dalsi', 'Ďalší autori'], ['stav', 'Stav'], ['zaciatok', 'Začala som čítať'], ['datprec', 'Dočítaná'], ['trvanie', 'Čítala som'], ['pocet', 'Počet prečítaní'], ['hodn', 'Moje hodnotenie'], ['vazba', 'Formát'], ['vyd', 'Vydavateľstvo'], ['rokv', 'Rok vydania'], ['rok1', 'Rok 1. vydania'], ['strany', 'Počet strán'], ['isbn', 'ISBN'], ['police', 'Poličky'], ['pridana', 'Pridaná na Goodreads']];
 const SETS = {
   k: {
     B: HOME, word: 'kníh', tagAll: 'Všetky žánre', tagLabel: 'Žáner',
@@ -340,7 +356,9 @@ const SORTS = {
   rokv: (a, b) => (num(b.rokv) || 0) - (num(a.rokv) || 0),
   cena: (a, b) => (num(b.cena) || 0) - (num(a.cena) || 0),
   pridana: (a, b) => (b._add || '').localeCompare(a._add || ''),
-  precdat: (a, b) => (b._read || '').localeCompare(a._read || '')
+  precdat: (a, b) => (b._read || '').localeCompare(a._read || ''),
+  trvanie: (a, b) => (b._read && b._dni >= 0 ? b._dni : -1) - (a._read && a._dni >= 0 ? a._dni : -1),
+  rychlo: (a, b) => (a._read && a._dni > 0 ? a._dni : 1e9) - (b._read && b._dni > 0 ? b._dni : 1e9)
 };
 
 let tab = 'k', S, B, shown = PAGE, list = [];
@@ -361,7 +379,7 @@ const setTab = t => {
   const langs = uniq(B.map(b => b.jazyk));
   $('jaz').innerHTML = opts([['', 'Všetky jazyky'], ...langs.map(z => [z, z])]); show('jaz', langs.length > 1);
   show('typ', has('typ'));
-  $('sort').innerHTML = opts(S.sorts.filter(([k]) => ['autor', 'nazov'].includes(k) || has({ pridana: '_add', precdat: '_read' }[k] || k)));
+  $('sort').innerHTML = opts(S.sorts.filter(([k]) => ['autor', 'nazov'].includes(k) || has({ pridana: '_add', precdat: '_read', trvanie: '_dni', rychlo: '_dni' }[k] || k)));
   show('onlyc', t === 'k');
   $('q').value = ''; $('typ').value = ''; $('onlyc').checked = false;
   try { const s = JSON.parse(sessionStorage.getItem(fkey()) || '{}'); ids.forEach(i => { if (s[i] != null) { if (i === 'onlyc') $(i).checked = s[i]; else $(i).value = s[i]; } }); } catch (e) {}
@@ -369,6 +387,8 @@ const setTab = t => {
   const st = [[B.length, S.word]];
   if (t === 'k' ? has('precitana') : B.length && t !== 'w') st.push([B.filter(b => b.precitana === 'Áno').length, 'prečítaných']);
   st.push([B.reduce((a, b) => a + (num(b.strany) || 0), 0).toLocaleString('sk'), 'strán spolu']);
+  const rt = B.filter(b => b._read && b._dni > 0 && b._dni <= 365).map(b => b._dni).sort((a, b) => a - b);
+  if (t !== 'k' && rt.length) st.push([dni(rt[rt.length >> 1]), 'bežne čítam knihu']);
   $('stats').innerHTML = st.map(([v, l]) => `<div><b>${esc(v)}</b><span>${l}</span></div>`).join('');
   apply();
 };
@@ -427,6 +447,10 @@ const open = id => {
   let src = '';
   if (b._c && b._c.page) src = `<p class="src">Obálka: <a href="${esc(b._c.page)}" target="_blank" rel="noopener">${esc(b._c.page.replace(/^https?:\/\/(www\.)?/, '').split('/')[0])}</a>${b._c.how === 'nazov' ? ' (nájdená podľa názvu, môže ísť o iné vydanie)' : ''}</p>`;
   if (tab !== 'k' && b.gr) src = `<p class="src"><a href="https://www.goodreads.com/book/show/${encodeURIComponent(b.gr)}" target="_blank" rel="noopener">Otvoriť na Goodreads</a>${b._c && b._c.own ? ' · vlastná obálka' : ''}</p>
+  ${b._start ? `<details class="src cov"><summary>Upraviť začiatok čítania</summary>
+  <p>Goodreads berie ako začiatok dátum pridania knihy. Ak si ju začala čítať inokedy, zadaj správny dátum:</p>
+  <input type="date" id="dstart" data-g="${esc(b.gr)}" aria-label="Začala som čítať" value="${esc(b._start)}"${b._read ? ` max="${esc(b._read)}"` : ''}>
+  <div class="nav"><button class="btn" type="button" id="dstartok">Použiť</button>${b._ownStart ? '<button class="btn" type="button" id="dstartdel">Vrátiť dátum z Goodreads</button>' : ''}</div></details>` : ''}
   <details class="src cov"><summary>${b._c && b._c.own ? 'Zmeniť' : 'Vložiť'} vlastnú obálku</summary>
   <p>Na Goodreads (alebo inej stránke) klikni pravým tlačidlom na obálku → <i>Kopírovať adresu obrázka</i> a vlož ju sem:</p>
   <input type="url" id="dcov" data-g="${esc(b.gr)}" placeholder="https://…" aria-label="Odkaz na obrázok obálky" value="${esc((GR.cov || {})[b.gr] || '')}">
@@ -556,6 +580,14 @@ document.addEventListener('error', e => { const im = e.target; if (im.tagName ==
 document.addEventListener('load', e => { const im = e.target; if (im.tagName === 'IMG' && im.dataset.gen && im.naturalWidth < 5) coverFail(im); }, true);
 $('sheet').addEventListener('click', e => {
   if (e.target.id === 'prev') step(-1); if (e.target.id === 'next') step(1);
+  if (e.target.id === 'dstartok' || e.target.id === 'dstartdel') {
+    const inp = $('dstart'), gid = inp.dataset.g, v = e.target.id === 'dstartdel' ? '' : inp.value;
+    if (v && !/^\d{4}-\d{2}-\d{2}$/.test(v)) return;
+    GR.start = GR.start || {};
+    if (v) GR.start[gid] = v; else delete GR.start[gid];
+    saveDraft(); refresh();
+    const nb = B.find(x => x.gr === gid); if (nb) open(nb.id);
+  }
   if (e.target.id === 'dcovok' || e.target.id === 'dcovdel') {
     const inp = $('dcov'), gid = inp.dataset.g, v = e.target.id === 'dcovdel' ? '' : inp.value.trim();
     if (v && !/^https?:\/\/\S+$/i.test(v)) { inp.setCustomValidity('Vlož odkaz, ktorý začína https://'); inp.reportValidity(); return; }
@@ -581,7 +613,7 @@ $('sheet').addEventListener('change', async e => {
       const rows = parseCSV(await t.files[0].text());
       if (!rows.length || !('Title' in rows[0]) || !('Exclusive Shelf' in rows[0])) throw 0;
       const d = new Date();
-      GR = { books: rows.map(mapGR), ovr: (GR && GR.ovr) || {}, cov: (GR && GR.cov) || {}, updated: `${d.getDate()}. ${d.getMonth() + 1}. ${d.getFullYear()}` };
+      GR = { books: rows.map(mapGR), ovr: (GR && GR.ovr) || {}, cov: (GR && GR.cov) || {}, start: (GR && GR.start) || {}, updated: `${d.getDate()}. ${d.getMonth() + 1}. ${d.getFullYear()}` };
       regroup(); await saveDraft();
       const n = k => GRB().filter(b => b._cat === k).length;
       mgrOpen(`Načítaných ${GR.books.length} kníh: <b>${n('d')} doma</b>, ${n('e')} e-kníh, ${n('p')} požičaných. Najprv skontroluj knihy, ktoré som našla v domácej knižnici:`, 'd');
