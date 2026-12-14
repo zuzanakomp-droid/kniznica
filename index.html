@@ -284,6 +284,19 @@ HOME.forEach(h => {
   String(h.isbn || '').split(/[,;/]|\s{2,}/).map(isbn13).filter(Boolean).forEach(i => byIsbn.set(i, h));
   [h.nazov, h.povodny].map(tkey).filter(k => k.length > 1).forEach(k => { if (!byTitle.has(k)) byTitle.set(k, []); byTitle.get(k).push(h); });
 });
+/* knihy od autora, ktorého mám doma (preklady a iné vydania sa podľa názvu nespárujú) */
+const sn = w => w.replace(/ova$/, '');
+const names = a => fold(a).split(/[^a-z]+/).filter(w => w.length > 1);
+const byAuthor = new Map();
+HOME.forEach(h => names([h.autor, h.dalsi].join(' ')).forEach(w => { w = sn(w); if (w.length < 3) return; if (!byAuthor.has(w)) byAuthor.set(w, new Set()); byAuthor.get(w).add(h); }));
+const sameAuthor = b => {
+  const n = names(b.autor); if (!n.length) return [];
+  const sur = sn(n[n.length - 1]), first = n.length > 1 ? n[0] : '';
+  return [...(byAuthor.get(sur) || [])].filter(h => {
+    const o = names(h.autor).filter(w => sn(w) !== sur);
+    return !first || !o.length || o.some(w => w[0] === first[0]);
+  });
+};
 const homeMatch = b => {
   for (const i of [b.isbn, b.isbn10].map(isbn13)) if (i && byIsbn.has(i)) return { h: byIsbn.get(i), how: 'isbn' };
   const a = atoks(b.autor);
@@ -311,6 +324,7 @@ const auto = b => {
 const classify = b => {
   const [c, why] = auto(b), o = GR.ovr[b.gr];
   b._auto = c;
+  b._maybe = c === 'd' ? [] : [...new Set(sameAuthor(b).map(h => h.nazov))];
   if (o && o !== c) { b._cat = o; b._why = `zmenené ručne (automaticky by bola: ${CAT[c].replace(/ \(.*/, '')})`; b._hand = true; }
   else { b._cat = c; b._why = why; b._hand = false; if (o) delete GR.ovr[b.gr]; }
 };
@@ -447,6 +461,7 @@ const open = id => {
   if (tab !== 'k') rows = `<tr><th>Zaradenie</th><td><select id="dcat" data-g="${esc(b.gr)}" aria-label="Zaradenie">${opts(Object.entries(CAT))}</select></td></tr>` + rows;
   let src = '';
   if (b._c && b._c.page) src = `<p class="src">Obálka: <a href="${esc(b._c.page)}" target="_blank" rel="noopener">${esc(b._c.page.replace(/^https?:\/\/(www\.)?/, '').split('/')[0])}</a>${b._c.how === 'nazov' ? ' (nájdená podľa názvu, môže ísť o iné vydanie)' : ''}</p>`;
+  if (tab !== 'k' && b._maybe && b._maybe.length && b._cat !== 'd') rows += `<tr><th>Doma máš od autora</th><td>${esc(b._maybe.slice(0, 6).join(', '))}${b._maybe.length > 6 ? ' …' : ''}<br><small style="color:var(--mute)">Ak je to tá istá kniha (napr. preklad), zmeň zaradenie na Doma.</small></td></tr>`;
   if (tab !== 'k' && b.gr) src = `<p class="src"><a href="https://www.goodreads.com/book/show/${encodeURIComponent(b.gr)}" target="_blank" rel="noopener">Otvoriť na Goodreads</a>${b._c && b._c.own ? ' · vlastná obálka' : ''}</p>
   ${b._start ? `<details class="src cov"><summary>Upraviť začiatok čítania</summary>
   <p>Goodreads berie ako začiatok dátum pridania knihy. Ak si ju začala čítať inokedy, zadaj správny dátum:</p>
@@ -529,7 +544,7 @@ const mgrOpen = (intro, c) => {
   $('sheet').innerHTML = `<div class="imp"><h2>Zaradenie kníh z Goodreads</h2>
   ${intro ? `<p class="ok">${intro}</p>` : ''}
   <p>Pri každej knihe môžeš zaradenie zmeniť. Prečítané knihy „Doma“ sa nezobrazujú, lebo už sú v záložke Knihy. Knihy, ktoré chceš čítať, sú v záložke Chcem čítať bez ohľadu na zaradenie.</p>
-  <div class="mf"><select id="mcat" aria-label="Zobraziť">${opts([['d', `Doma (${n('d')})`], ['e', `E-knihy (${n('e')})`], ['p', `Požičané (${n('p')})`], ['h', `Zmenené ručne (${nh})`], ['', `Všetky (${GRB().length})`]])}</select>
+  <div class="mf"><select id="mcat" aria-label="Zobraziť">${opts([['d', `Doma (${n('d')})`], ['e', `E-knihy (${n('e')})`], ['p', `Požičané (${n('p')})`], ['m', `Možno doma – rovnaký autor (${GRB().filter(b => b._maybe.length && b._cat !== 'd').length})`], ['h', `Zmenené ručne (${nh})`], ['', `Všetky (${GRB().length})`]])}</select>
   <input type="search" id="mq" placeholder="Hľadaj názov alebo autora…" aria-label="Hľadať"></div>
   <div class="ml" id="mlist"></div>
   <button class="btn go" type="button" data-save>Uložiť na GitHub…</button></div>`;
@@ -539,9 +554,9 @@ const mgrOpen = (intro, c) => {
 const mlist = () => {
   mcat = $('mcat').value;
   const q = fold($('mq').value.trim()).split(/\s+/).filter(Boolean);
-  const L = GRB().filter(b => (mcat === '' || (mcat === 'h' ? b._hand : b._cat === mcat)) && q.every(w => fold(b.nazov + ' ' + b.autor).includes(w)))
+  const L = GRB().filter(b => (mcat === '' || (mcat === 'h' ? b._hand : mcat === 'm' ? b._maybe.length && b._cat !== 'd' : b._cat === mcat)) && q.every(w => fold(b.nazov + ' ' + b.autor).includes(w)))
     .sort((a, b) => (a.autor || '').localeCompare(b.autor || '', 'sk') || a.nazov.localeCompare(b.nazov, 'sk'));
-  $('mlist').innerHTML = L.length ? L.map(b => `<div class="mr"><div><b>${esc(b.nazov)}</b><span>${esc(b.autor)}${b.stav ? ' · ' + esc(b.stav) : ''}</span><span class="${b._hand ? 'hand' : ''}" data-why>${esc(b._why)}</span></div><select data-g="${esc(b.gr)}" aria-label="Zaradenie: ${esc(b.nazov)}">${opts(Object.entries(CAT).map(([k, l]) => [k, l.replace(' z Knižnice Petržalka', '')]))}</select></div>`).join('') : '<p class="empty">Žiadne knihy.</p>';
+  $('mlist').innerHTML = L.length ? L.map(b => `<div class="mr"><div><b>${esc(b.nazov)}</b><span>${esc(b.autor)}${b.stav ? ' · ' + esc(b.stav) : ''}</span><span class="${b._hand ? 'hand' : ''}" data-why>${esc(b._why)}</span>${b._maybe.length && b._cat !== 'd' ? `<span>Doma máš od autora: ${esc(b._maybe.slice(0, 6).join(', '))}${b._maybe.length > 6 ? ' …' : ''}</span>` : ''}</div><select data-g="${esc(b.gr)}" aria-label="Zaradenie: ${esc(b.nazov)}">${opts(Object.entries(CAT).map(([k, l]) => [k, l.replace(' z Knižnice Petržalka', '')]))}</select></div>`).join('') : '<p class="empty">Žiadne knihy.</p>';
   L.forEach(b => { const s = $('mlist').querySelector(`select[data-g="${CSS.escape(b.gr)}"]`); if (s) s.value = b._cat; });
 };
 
