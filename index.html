@@ -77,6 +77,7 @@ dialog::backdrop{background:rgb(20 10 8/.55)}
 .tab:hover{opacity:1}
 .tab[aria-selected=true]{background:var(--lin);color:var(--ox);opacity:1}
 .tab small{font-weight:500;opacity:.75;margin-left:5px}
+body.ro #addbk,body.ro [data-imp],body.ro [data-mgr],body.ro [data-save],body.ro .warn,body.ro details.cov,body.ro tr.edit{display:none!important}
 .lnk{background:none;border:0;padding:0;font:inherit;color:var(--ox);text-decoration:underline;cursor:pointer}
 .warn{color:var(--ox);font-weight:600}
 .imp{padding:28px;display:flex;flex-direction:column;gap:14px}
@@ -233,6 +234,17 @@ $('logout').addEventListener('click', () => { try { localStorage.removeItem(KEY)
 
 if (!ENC || !window.crypto || !crypto.subtle) $('lerr').textContent = 'Knižnicu sa nepodarilo načítať.';
 else tryStored().then(ok => { if (!ok) $('pw').focus(); });
+
+/* režim úprav: odkaz ?uprava ho zapne na tomto zariadení, ?citanie vypne; bežný odkaz je len na prezeranie */
+const EDIT = (() => {
+  const q = new URLSearchParams(location.search);
+  try {
+    if (q.has('uprava')) localStorage.setItem('kniznica-uprava', '1');
+    if (q.has('citanie')) localStorage.removeItem('kniznica-uprava');
+    return localStorage.getItem('kniznica-uprava') === '1';
+  } catch (e) { return q.has('uprava'); }
+})();
+if (!EDIT) document.body.classList.add('ro');
 
 let started = false;
 function start(data, grLoad, bits) {
@@ -467,6 +479,7 @@ const apply = () => {
 
 const grInfo = () => {
   if (!GR) return '';
+  if (!EDIT) return GR.updated && GRB().length ? `Z Goodreads ${esc(GR.updated)}` : '';
   if (!GRB().length) return pending ? `<span class="warn">Zmeny nie sú na GitHube</span> <button class="lnk" type="button" data-save>Uložiť</button>` : '';
   const nd = GRB().filter(b => b._cat === 'd').length;
   return [GR.updated ? `Z Goodreads ${esc(GR.updated)}` : '',
@@ -478,16 +491,18 @@ const render = () => {
   const n = list.length, w = S.word;
   if (tab === 'x' && !B.length) {
     $('count').textContent = ''; $('cvinfo').innerHTML = grInfo(); $('more').hidden = true;
+    if (!EDIT) { $('grid').innerHTML = '<p class="empty" style="grid-column:1/-1">Zatiaľ tu nie je žiadna kniha.</p>'; return; }
     $('grid').innerHTML = '<div class="empty" style="grid-column:1/-1"><p>Zatiaľ tu nie je žiadna kniha.</p><p>Predanú alebo darovanú knihu označíš v jej detaile (v záložke Knihy alebo pri knihe z Goodreads). Na Goodreads môžeš použiť aj poličky „predane“ a „darovane“.</p></div>';
     return;
   }
   if (!['k', 'x'].includes(tab) && !GRB().length) {
     $('count').textContent = ''; $('cvinfo').textContent = ''; $('more').hidden = true;
+    if (!EDIT) { $('grid').innerHTML = '<p class="empty" style="grid-column:1/-1">Zatiaľ tu nie sú žiadne knihy.</p>'; return; }
     $('grid').innerHTML = `<div class="empty" style="grid-column:1/-1">${grLoad.stale ? '<p>Knihy z Goodreads boli uložené so starým heslom, treba ich nahrať znova.</p>' : '<p>E-knihy a požičané knihy sa načítajú z tvojho exportu z Goodreads.</p>'}<p><button class="btn" type="button" data-imp>Nahrať export z Goodreads</button></p></div>`;
     return;
   }
   $('count').textContent = n === B.length ? `Zobrazujem všetkých ${n} ${w}` : `Nájdených ${n} z ${B.length} ${w}`;
-  $('cvinfo').innerHTML = tab === 'k' ? [n ? `${list.filter(b => b._c).length} z nich má obálku` : '', pending ? `<span class="warn">Zmeny nie sú na GitHube</span> <button class="lnk" type="button" data-save>Uložiť</button>` : ''].filter(Boolean).join(' · ') : grInfo();
+  $('cvinfo').innerHTML = tab === 'k' ? [n ? `${list.filter(b => b._c).length} z nich má obálku` : '', pending && EDIT ? `<span class="warn">Zmeny nie sú na GitHube</span> <button class="lnk" type="button" data-save>Uložiť</button>` : ''].filter(Boolean).join(' · ') : grInfo();
   if (!n) { $('grid').innerHTML = `<p class="empty">${B.length ? 'Žiadna kniha nezodpovedá hľadaniu. Skús iné slovo alebo zruš filtre.' : 'Zatiaľ tu nie je žiadna kniha.'}</p>`; $('more').hidden = true; return; }
   $('grid').innerHTML = list.slice(0, shown).map(b => `<button class="bk" type="button" data-id="${b.id}">${coverHTML(b)}<div class="bt">${esc(b.nazov)}</div><div class="ba">${esc(b.autor === '(neuvedený)' ? '' : b.autor)}</div>${b.hodn ? `<div class="st" aria-label="Hodnotenie ${esc(b.hodn)} z 5">${stars(b.hodn)}</div>` : ''}</button>`).join('');
   $('more').hidden = shown >= n;
@@ -516,17 +531,17 @@ const open = id => {
     const taken = new Set([...HOMEGR.values()].map(x => x.gr));
     const cand = GRB().filter(x => x.gr !== (g && g.gr) && !taken.has(x.gr) && !GONE[x._cat])
       .sort((x, y) => (same(y) - same(x)) || ((y._cat === 'd') - (x._cat === 'd')) || x.nazov.localeCompare(y.nazov, 'sk'));
-    rows += `<tr><th>Na Goodreads</th><td><select id="hlink" data-h="${esc(b._hk)}" data-old="${esc(g ? g.gr : '')}" aria-label="Prepojenie s Goodreads" style="max-width:100%">
+    rows += `<tr class="edit"><th>Na Goodreads</th><td><select id="hlink" data-h="${esc(b._hk)}" data-old="${esc(g ? g.gr : '')}" aria-label="Prepojenie s Goodreads" style="max-width:100%">
       <option value="">${g ? '— zrušiť prepojenie —' : '— nie je prepojená —'}</option>${g ? `<option value="${esc(g.gr)}" selected>${esc(g.nazov + ' – ' + g.autor)}</option>` : ''}
       ${cand.map(x => `<option value="${esc(x.gr)}">${same(x) ? '★ ' : ''}${esc(x.nazov + ' – ' + x.autor)}</option>`).join('')}</select>
       <br><small style="color:var(--mute)">${g ? 'Údaje o čítaní sú z tejto knihy na Goodreads.' : 'Vyber knihu z Goodreads, aby sa tu ukázali dátumy čítania (★ = rovnaký autor).'}</small></td></tr>`;
   }
-  if (!b.gr) rows = `<tr><th>Mám ju ešte?</th><td><select id="hcat" data-h="${esc(b._hk)}" aria-label="Mám ju ešte?">${opts([['', 'Áno, mám ju doma'], ['s', 'Nie, predala som ju'], ['g', 'Nie, darovala som ju']])}</select></td></tr>` + rows;
-  if (b.gr) rows = `<tr><th>Zaradenie</th><td><select id="dcat" data-g="${esc(b.gr)}" aria-label="Zaradenie">${opts(Object.entries(CAT))}</select></td></tr>` + rows;
+  if (!b.gr) rows = `<tr class="edit"><th>Mám ju ešte?</th><td><select id="hcat" data-h="${esc(b._hk)}" aria-label="Mám ju ešte?">${opts([['', 'Áno, mám ju doma'], ['s', 'Nie, predala som ju'], ['g', 'Nie, darovala som ju']])}</select></td></tr>` + rows;
+  if (b.gr) rows = `<tr class="edit"><th>Zaradenie</th><td><select id="dcat" data-g="${esc(b.gr)}" aria-label="Zaradenie">${opts(Object.entries(CAT))}</select></td></tr>` + rows;
   let src = '';
   if (b._c && b._c.page) src = `<p class="src">Obálka: <a href="${esc(b._c.page)}" target="_blank" rel="noopener">${esc(b._c.page.replace(/^https?:\/\/(www\.)?/, '').split('/')[0])}</a>${b._c.how === 'nazov' ? ' (nájdená podľa názvu, môže ísť o iné vydanie)' : ''}</p>`;
-  if (b._gone || (b.gr && GONE[b._cat])) rows += `<tr><th>Komu, kedy</th><td><input id="hnote" data-h="${esc(b._nk || 'gr:' + b.gr)}" value="${esc(((GR && GR.odisla) || {})[b._nk || 'gr:' + b.gr] || '')}" placeholder="napr. Petre, 2024 (nepovinné)" aria-label="Komu a kedy" style="font:15px Inter,system-ui,sans-serif;width:100%;min-height:40px;padding:4px 10px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink)"></td></tr>`;
-  if (b.gr && b._maybe && b._maybe.length && b._cat !== 'd') rows += `<tr><th>Doma máš od autora</th><td>${esc(b._maybe.slice(0, 6).join(', '))}${b._maybe.length > 6 ? ' …' : ''}<br><small style="color:var(--mute)">Ak je to tá istá kniha (napr. preklad), zmeň zaradenie na Doma.</small></td></tr>`;
+  if (b._gone || (b.gr && GONE[b._cat])) rows += `<tr class="edit"><th>Komu, kedy</th><td><input id="hnote" data-h="${esc(b._nk || 'gr:' + b.gr)}" value="${esc(((GR && GR.odisla) || {})[b._nk || 'gr:' + b.gr] || '')}" placeholder="napr. Petre, 2024 (nepovinné)" aria-label="Komu a kedy" style="font:15px Inter,system-ui,sans-serif;width:100%;min-height:40px;padding:4px 10px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink)"></td></tr>`;
+  if (b.gr && b._maybe && b._maybe.length && b._cat !== 'd') rows += `<tr class="edit"><th>Doma máš od autora</th><td>${esc(b._maybe.slice(0, 6).join(', '))}${b._maybe.length > 6 ? ' …' : ''}<br><small style="color:var(--mute)">Ak je to tá istá kniha (napr. preklad), zmeň zaradenie na Doma.</small></td></tr>`;
   const gs = b.gr ? b : b._grb;
   if (gs && !b.gr) src += `<p class="src"><a href="https://www.goodreads.com/book/show/${encodeURIComponent(gs.gr)}" target="_blank" rel="noopener">Otvoriť na Goodreads</a></p>`;
   if (gs && !b.gr && gs._start) src += startHTML(gs);
